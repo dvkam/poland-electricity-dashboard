@@ -147,6 +147,8 @@ Browser tests use installed Microsoft Edge by default. On Linux, install Chromiu
 
 ## Current limits
 
+The [project handover](docs/project-handover.md) explains the research, product decisions, data rules and release backlog. The [UX review and component guide](docs/ux-ui-review.md) includes reproducible findings and the checks for shared controls.
+
 The [20 November review](docs/review-2026-11-20.md) lists the dates checked against provider readings, local response times and proposed changes in priority order.
 
 - Source coverage and publication delays vary. Historical PSE coverage is separate from Energy-Charts coverage.
