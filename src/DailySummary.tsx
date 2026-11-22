@@ -1,4 +1,5 @@
-import { memo, useState } from "react";
+import { Disclosure } from "./Disclosure";
+import { memo } from "react";
 import { ArrowUpRight, Leaf, Sun, Zap } from "lucide-react";
 import {
   completedGeneration,
@@ -106,7 +107,6 @@ function IntervalLinks({
   title: string;
   onSelect: (index: number) => void;
 }) {
-  const [open, setOpen] = useState(false);
   function link(item: Reading) {
     return (
       <button className="text-link" type="button" onClick={() => onSelect(item.index)}>
@@ -118,18 +118,13 @@ function IntervalLinks({
   if (!first) return null;
   if (items.length === 1) return link(first);
   return (
-    <details className="summary-intervals" onToggle={(event) => setOpen(event.currentTarget.open)}>
-      <summary>
-        {title} ({items.length})
-      </summary>
-      {open && (
-        <ul>
-          {items.map((item) => (
-            <li key={item.start}>{link(item)}</li>
-          ))}
-        </ul>
-      )}
-    </details>
+    <Disclosure variant="summary-intervals" label={`${title} (${items.length})`}>
+      <ul>
+        {items.map((item) => (
+          <li key={item.start}>{link(item)}</li>
+        ))}
+      </ul>
+    </Disclosure>
   );
 }
 
@@ -207,8 +202,7 @@ export const DailySummary = memo(function DailySummary({
           />
         </article>
       </div>
-      <details className="summary-coverage">
-        <summary>Dostępność danych w ciągu dnia</summary>
+      <Disclosure variant="summary-coverage" label="Dostępność danych w ciągu dnia">
         <div className="coverage-grid">
           {summary.feeds.map((feed) => (
             <section className="coverage-feed" key={feed.name}>
@@ -228,7 +222,7 @@ export const DailySummary = memo(function DailySummary({
             </section>
           ))}
         </div>
-      </details>
+      </Disclosure>
     </section>
   );
 });

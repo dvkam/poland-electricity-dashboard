@@ -1,4 +1,6 @@
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
+import { reveal, triggerPoint } from "./triggerMotion";
+import type { TriggerClick, TriggerPoint } from "./triggerMotion";
 import { ChartNoAxesCombined } from "lucide-react";
 import { useChartWidth } from "./useChartWidth";
 import { fuels, generationIntervalLabel, numberLabel, timeLabel } from "./data";
@@ -10,6 +12,14 @@ export function Timeline({ day, selected, onSelect }: Props) {
   const points = day.points;
   const chosen = points[selected];
   const { ref, width } = useChartWidth<HTMLDivElement>(900);
+  const origin = useRef<TriggerPoint>(null);
+  function changeView(event: TriggerClick, next: typeof view) {
+    origin.current = triggerPoint(event);
+    setView(next);
+  }
+  useLayoutEffect(() => {
+    if (ref.current) reveal(ref.current, origin.current);
+  }, [ref, view]);
   const height = 252;
   const left = 46;
   const right = 14;
@@ -47,10 +57,18 @@ export function Timeline({ day, selected, onSelect }: Props) {
       </div>
       <div className="chart-toolbar">
         <div className="segmented" aria-label="Widok wykresu">
-          <button type="button" aria-pressed={view === "mix"} onClick={() => setView("mix")}>
+          <button
+            type="button"
+            aria-pressed={view === "mix"}
+            onClick={(event) => changeView(event, "mix")}
+          >
             Miks produkcji
           </button>
-          <button type="button" aria-pressed={view === "demand"} onClick={() => setView("demand")}>
+          <button
+            type="button"
+            aria-pressed={view === "demand"}
+            onClick={(event) => changeView(event, "demand")}
+          >
             Zapotrzebowanie
           </button>
         </div>

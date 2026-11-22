@@ -1,29 +1,35 @@
-import { useEffect, useRef } from "react";
+import { useLayoutEffect, useRef } from "react";
+import { reveal } from "./triggerMotion";
+import type { TriggerPoint } from "./triggerMotion";
 import { ArrowUpRight, Database, X } from "lucide-react";
 import { fullTime, intervalLabel, generationIntervalLabel } from "./data";
 import type { Day, Point, SourceId } from "./data";
+export type EvidenceRequest = { source: SourceId | null; origin: TriggerPoint };
 export function Evidence({
-  open,
-  focus,
+  request,
   day,
   point,
   onClose,
 }: {
-  open: boolean;
-  focus: SourceId | null;
+  request: EvidenceRequest | null;
   day: Day | null;
   point: Point | undefined;
   onClose: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
+  const focus = request?.source;
+  useLayoutEffect(() => {
     const element = dialog.current;
-    if (open && element && !element.open) {
+    if (request && element && !element.open) {
       element.showModal();
-      if (focus)
-        element.querySelector(`[data-source="${focus}"]`)?.scrollIntoView({ block: "nearest" });
-    } else if (!open && element?.open) element.close();
-  }, [open, focus]);
+      if (focus) {
+        const card = element.querySelector<HTMLElement>(`[data-source="${focus}"]`);
+        card?.focus({ preventScroll: true });
+        card?.scrollIntoView({ block: "start" });
+      }
+      reveal(element, request.origin);
+    } else if (!request && element?.open) element.close();
+  }, [request, focus]);
   return (
     <dialog
       className="evidence-dialog"
@@ -66,6 +72,8 @@ export function Evidence({
           <article
             key={source.id}
             data-source={source.id}
+            tabIndex={-1}
+            aria-label={source.name}
             className={`source-card ${focus === source.id ? "source-highlight" : ""}`}
           >
             <div className="source-title">

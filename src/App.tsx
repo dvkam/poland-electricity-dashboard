@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react";
+import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import {
   Activity,
   ArrowDownToLine,
@@ -15,8 +15,11 @@ import {
   ShieldCheck,
   Zap,
 } from "lucide-react";
+import { reveal, triggerPoint } from "./triggerMotion";
+import type { TriggerClick, TriggerPoint } from "./triggerMotion";
 import { downloadCsv } from "./exportDay";
 import { Evidence } from "./Evidence";
+import type { EvidenceRequest } from "./Evidence";
 import { DailySummary } from "./DailySummary";
 import { FlowMap } from "./FlowMap";
 import { Timeline } from "./Timeline";
@@ -55,7 +58,7 @@ function Stat({
   detail: string;
   icon: React.ReactNode;
   accent?: boolean;
-  onClick: () => void;
+  onClick: (event: TriggerClick) => void;
 }) {
   return (
     <button
@@ -120,6 +123,11 @@ function Mix({ point }: { point: Point | undefined }) {
 }
 function TariffCard() {
   const [tariff, setTariff] = useState<Tariff | null>(null);
+  const panel = useRef<HTMLDivElement>(null);
+  const origin = useRef<TriggerPoint>(null);
+  useLayoutEffect(() => {
+    if (tariff && panel.current) reveal(panel.current, origin.current);
+  }, [tariff]);
   const copy = tariff ? tariffCopy[tariff] : null;
   const choices: { key: Tariff; label: string }[] = [
     { key: "G11", label: "Stała · G11" },
@@ -147,13 +155,16 @@ function TariffCard() {
             type="button"
             key={choice.key}
             aria-pressed={tariff === choice.key}
-            onClick={() => setTariff(choice.key)}
+            onClick={(event) => {
+              origin.current = triggerPoint(event);
+              setTariff(choice.key);
+            }}
           >
             {choice.label}
           </button>
         ))}
       </div>
-      <div className="tariff-explanation" aria-live="polite">
+      <div className="tariff-explanation" ref={panel} aria-live="polite">
         <h3>{copy?.title ?? "Niska cena rynkowa nie zawsze oznacza tańszy prąd w domu."}</h3>
         <p>
           {copy?.text ??
@@ -200,8 +211,7 @@ function Guidance({ point }: { point: Point | undefined }) {
 export function App() {
   const { date, now, selectDate } = useDashboardDay();
   const [selection, setSelection] = useState<{ date: string; index: number } | null>(null);
-  const [evidenceOpen, setEvidenceOpen] = useState(false);
-  const [sourceFocus, setSourceFocus] = useState<SourceId | null>(null);
+  const [sourceRequest, setSourceRequest] = useState<EvidenceRequest | null>(null);
   const { data, error, loading, refresh } = useDay(date);
   const latest = data ? latestIndex(data.points, now) : null;
   const selected = data
@@ -219,9 +229,8 @@ export function App() {
     selectDate(value);
     setSelection(null);
   }
-  function evidence(id: SourceId | null = null) {
-    setSourceFocus(id);
-    setEvidenceOpen(true);
+  function evidence(event: TriggerClick, source: SourceId | null = null) {
+    setSourceRequest({ source, origin: triggerPoint(event) });
   }
   const sourceIssues = data?.sources.filter((source) => source.error);
   return (
@@ -245,7 +254,7 @@ export function App() {
               Przegląd
             </a>
             <a href="#stories-heading">Dzisiaj w energetyce</a>
-            <button type="button" onClick={() => evidence()}>
+            <button type="button" onClick={(event) => evidence(event)}>
               Dane i metodologia <ArrowUpRight size={14} />
             </button>
           </nav>
@@ -341,7 +350,7 @@ export function App() {
           <div className="warning-banner" role="status">
             {sourceIssues.length} z 4 źródeł zgłasza problem pobierania lub zapisu. Brakujące
             pomiary pozostają puste.
-            <button type="button" onClick={() => evidence()}>
+            <button type="button" onClick={(event) => evidence(event)}>
               Sprawdź źródła <ArrowUpRight size={14} />
             </button>
           </div>
@@ -385,7 +394,7 @@ export function App() {
                 detail="Moc pobierana z systemu"
                 icon={<Activity size={19} />}
                 period={point ? generationIntervalLabel(point) : undefined}
-                onClick={() => evidence("generation")}
+                onClick={(event) => evidence(event, "generation")}
               />
               <Stat
                 title="Raportowana produkcja netto"
@@ -403,7 +412,7 @@ export function App() {
                 }
                 icon={<Zap size={19} />}
                 period={point ? generationIntervalLabel(point) : undefined}
-                onClick={() => evidence("generation")}
+                onClick={(event) => evidence(event, "generation")}
               />
               <Stat
                 title="Udział OZE"
@@ -413,7 +422,7 @@ export function App() {
                 icon={<Leaf size={19} />}
                 accent
                 period={point ? generationIntervalLabel(point) : undefined}
-                onClick={() => evidence("generation")}
+                onClick={(event) => evidence(event, "generation")}
               />
               <Stat
                 title="Rynkowa cena energii"
@@ -421,12 +430,12 @@ export function App() {
                 unit="zł/MWh"
                 detail="RCE · nie cena na rachunku"
                 icon={<span className="currency-icon">zł</span>}
-                onClick={() => evidence("prices")}
+                onClick={(event) => evidence(event, "prices")}
               />
             </div>
             <div className="primary-grid">
               <Timeline day={data} selected={selected} onSelect={selectInterval} />
-              <FlowMap point={point} onEvidence={() => evidence("flows")} />
+              <FlowMap point={point} onEvidence={(event) => evidence(event, "flows")} />
             </div>
             <Guidance point={point} />
             <DailySummary key={data.date} day={data} now={now} onSelect={selectInterval} />
@@ -435,7 +444,7 @@ export function App() {
                 day={data}
                 selected={selected}
                 onSelect={selectInterval}
-                onEvidence={() => evidence("prices")}
+                onEvidence={(event) => evidence(event, "prices")}
               />
               <TariffCard />
             </div>
@@ -451,7 +460,7 @@ export function App() {
               <button type="button" className="secondary-button" onClick={() => downloadCsv(data)}>
                 <ArrowDownToLine size={16} /> Pobierz CSV ze szczegółami
               </button>
-              <button type="button" className="text-link" onClick={() => evidence()}>
+              <button type="button" className="text-link" onClick={(event) => evidence(event)}>
                 Sprawdź metodologię <ArrowUpRight size={15} />
               </button>
             </div>
@@ -465,11 +474,10 @@ export function App() {
         <span>Niezależny projekt · Dane wstępne · Czas: Europe/Warsaw</span>
       </footer>
       <Evidence
-        open={evidenceOpen}
-        focus={sourceFocus}
+        request={sourceRequest}
         day={data}
         point={point}
-        onClose={() => setEvidenceOpen(false)}
+        onClose={() => setSourceRequest(null)}
       />
     </>
   );

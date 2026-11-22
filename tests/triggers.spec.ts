@@ -1,0 +1,72 @@
+import { expect, test } from "@playwright/test";
+import type { Locator } from "@playwright/test";
+import { fixtureDay } from "./fixtures";
+
+test.beforeEach(async ({ page }) => {
+  await page.clock.setFixedTime(new Date("2026-10-25T22:55:00Z"));
+  const day = fixtureDay();
+  day.sources.push({ ...day.sources[0]!, id: "prices", name: "PSE RCE" });
+  await page.route("**/api/v1/day?*", (route) => route.fulfill({ json: day }));
+  await page.goto("/");
+});
+
+async function checkAnchor(trigger: Locator, panel: Locator) {
+  await trigger.scrollIntoViewIfNeeded();
+  const center = await trigger.evaluate((button) => {
+    const box = button.getBoundingClientRect();
+    return [box.left + box.width / 2, box.top + box.height / 2];
+  });
+  await trigger.click();
+  await expect
+    .poll(() =>
+      panel.evaluate((el) => {
+        if (!(el instanceof HTMLElement) || !el.style.transformOrigin) return [];
+        const rect = el.getBoundingClientRect();
+        const [x, y] = el.style.transformOrigin.split(" ").map(parseFloat);
+        return [Math.round(rect.x + x!), Math.round(rect.y + y!)];
+      }),
+    )
+    .toEqual(center.map(Math.round));
+}
+
+test("pointer reveals follow the calling control and source focus returns there", async ({
+  page,
+}) => {
+  const dialog = page.getByRole("dialog");
+  const priceSource = page.locator(".price-panel .icon-button");
+  await checkAnchor(priceSource, dialog);
+  await expect(dialog.locator('[data-source="prices"]')).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(dialog.locator('[data-source="prices"] a').first()).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(priceSource).toBeFocused();
+  await checkAnchor(page.locator(".stat").first(), dialog);
+  await page.keyboard.press("Escape");
+  const border = page.locator(".border-readings");
+  await checkAnchor(border.locator("summary"), border.locator(":scope > div"));
+  await checkAnchor(
+    page.getByRole("button", { name: "Stała · G11" }),
+    page.locator(".tariff-explanation"),
+  );
+  await checkAnchor(
+    page.getByRole("button", { name: "Zapotrzebowanie", exact: true }),
+    page.locator(".chart-container"),
+  );
+});
+
+test("keyboard and reduced-motion users can open and close immediately", async ({ page }) => {
+  const disclosure = page.locator(".summary-coverage");
+  await disclosure.locator("summary").focus();
+  await page.keyboard.press("Enter");
+  await expect(disclosure.locator(".coverage-grid")).toBeVisible();
+  await expect(disclosure.locator(":scope > div")).not.toHaveAttribute("style", /transform-origin/);
+  await page.keyboard.press("Enter");
+  await expect(disclosure.locator(".coverage-grid")).toHaveCount(0);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  const trigger = page.locator(".stat").first();
+  await trigger.click();
+  await expect(page.getByRole("dialog")).toBeVisible();
+  await expect(page.getByRole("dialog")).not.toHaveAttribute("style", /transform-origin/);
+  await page.keyboard.press("Escape");
+  await expect(trigger).toBeFocused();
+});

@@ -5,6 +5,7 @@
     "correctness": "error"
   },
   "rules": {
+    "react/button-has-type": "error",
     "typescript/no-explicit-any": "error",
     "typescript/no-floating-promises": "error",
     "typescript/no-misused-promises": "error",
@@ -18,5 +19,19 @@
     "jsx-a11y/label-has-associated-control": "error",
     "jsx-a11y/prefer-tag-over-role": "off"
   },
+  "overrides": [
+    {
+      "files": ["src/**/*.tsx"],
+      "rules": { "react/forbid-elements": ["error", { "forbid": ["details", "dialog"] }] }
+    },
+    {
+      "files": ["src/Disclosure.tsx"],
+      "rules": { "react/forbid-elements": ["error", { "forbid": ["dialog"] }] }
+    },
+    {
+      "files": ["src/Evidence.tsx"],
+      "rules": { "react/forbid-elements": ["error", { "forbid": ["details"] }] }
+    }
+  ],
   "ignorePatterns": ["dist", "node_modules", "backend", "data", "playwright-report", "test-results"]
 }

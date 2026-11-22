@@ -34,7 +34,7 @@ jobs:
         run: |
           backend/_build/default/test/replay_day.exe 2026-10-25 tests/source-records > "$RUNNER_TEMP/dashboard-day.json"
           python3 tests/verify_source.py "$RUNNER_TEMP/dashboard-day.json" tests/source-records
-      - run: npx playwright test tests/source-numbers.spec.ts tests/daily-summary.spec.ts tests/refresh.spec.ts
+      - run: npx playwright test tests/source-numbers.spec.ts tests/daily-summary.spec.ts tests/refresh.spec.ts tests/triggers.spec.ts
         env:
           REPLAY_ONLY: "1"
           PLAYWRIGHT_CHANNEL: chromium

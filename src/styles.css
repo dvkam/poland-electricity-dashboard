@@ -1,5 +1,10 @@
 @import url("https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;450;500;550;600;650;700&family=Manrope:wght@400;500;600;650;700;750;800&display=swap");
 :root {
+  --focus-ring: #bc344d;
+  --panel-border: #e2e7ed;
+  --source-error-text: #794b27;
+  --reveal-duration-ms: 160;
+  --reveal-easing: cubic-bezier(0.23, 1, 0.32, 1);
   font-family: "DM Sans", system-ui, sans-serif;
   color: #24303e;
   background: #f5f7f9;
@@ -40,8 +45,10 @@ button:disabled {
 }
 button:focus-visible,
 a:focus-visible,
-input:focus-visible {
-  outline: 3px solid #bc344d;
+input:focus-visible,
+summary:focus-visible,
+.source-card:focus-visible {
+  outline: 3px solid var(--focus-ring);
   outline-offset: 4px;
 }
 h1,
@@ -321,7 +328,7 @@ h1 {
 .source-card {
   scroll-margin-top: 110px;
 }
-@media (hover: hover) and (pointer: fine) {
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
   button:active:not(:disabled):not(:focus-visible) {
     transform: scale(0.98);
   }
@@ -1006,7 +1013,7 @@ h2 {
 }
 .evidence-dialog {
   padding: 0;
-  border: 1px solid #e2e7ed;
+  border: 1px solid var(--panel-border);
   border-radius: 16px;
   width: min(760px, calc(100% - 30px));
   max-height: 85dvh;
@@ -1087,8 +1094,9 @@ h2 {
   text-align: right;
 }
 .source-card .source-error {
+  overflow-wrap: anywhere;
   font-size: 12px;
-  color: #946037;
+  color: var(--source-error-text);
   padding: 10px;
   background: #fbf5eb;
   border-radius: 5px;

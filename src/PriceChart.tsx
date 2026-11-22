@@ -1,3 +1,4 @@
+import type { TriggerClick } from "./triggerMotion";
 import { ArrowUpRight } from "lucide-react";
 import { useChartWidth } from "./useChartWidth";
 import { numberLabel, timeLabel } from "./data";
@@ -11,7 +12,7 @@ export function PriceChart({
   day: Day;
   selected: number;
   onSelect: (index: number) => void;
-  onEvidence: () => void;
+  onEvidence: (event: TriggerClick) => void;
 }) {
   const valid = day.points.flatMap((point) => (point.rcePlnMwh === null ? [] : [point.rcePlnMwh]));
   const min = valid.length ? Math.min(...valid) : null;

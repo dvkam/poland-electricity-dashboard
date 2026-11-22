@@ -1,3 +1,5 @@
+import { Disclosure } from "./Disclosure";
+import type { TriggerClick } from "./triggerMotion";
 import { ArrowDownLeft, ArrowUpRight, MoveUpRight } from "lucide-react";
 import { intervalLabel, numberLabel, timeLabel } from "./data";
 import "./flows.css";
@@ -19,7 +21,7 @@ export function FlowMap({
   onEvidence,
 }: {
   point: Point | undefined;
-  onEvidence: () => void;
+  onEvidence: (event: TriggerClick) => void;
 }) {
   return (
     <section className="panel flow-panel" aria-labelledby="flow-heading">
@@ -149,8 +151,7 @@ export function FlowMap({
         </span>
         <span>MW · {point ? timeLabel(point.start) : "—"}</span>
       </div>
-      <details className="border-readings">
-        <summary>Tabela przepływów na granicach</summary>
+      <Disclosure variant="border-readings" label="Tabela przepływów na granicach">
         <table>
           <caption>Saldo dla Polski{point ? " · " + intervalLabel(point) : ""}</caption>
           <thead>
@@ -182,7 +183,7 @@ export function FlowMap({
             })}
           </tbody>
         </table>
-      </details>
+      </Disclosure>
       <p className="chart-footnote">
         Przepływy fizyczne, nie umowy handlowe. Schemat połączeń; brak odczytu nie oznacza zera.
       </p>
