@@ -17,7 +17,12 @@ export function useDay(date: string) {
     async function load() {
       let delay = 300_000;
       try {
-        const response = await fetch("/api/v1/day?date=" + encodeURIComponent(date), {
+        const apiUrl = new URL(
+          "api/v1/day",
+          new URL(import.meta.env.BASE_URL, window.location.href),
+        );
+        apiUrl.searchParams.set("date", date);
+        const response = await fetch(apiUrl, {
           signal: controller.signal,
         });
         if (!response.ok)

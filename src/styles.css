@@ -353,11 +353,19 @@ a:focus-visible {
   display: flex;
   justify-content: space-between;
   align-items: center;
+  gap: 8px 16px;
+  flex-wrap: wrap;
   font-size: 12px;
   font-weight: 600;
   letter-spacing: 1px;
   color: #778595;
   margin-bottom: 13px;
+}
+.snapshot-actions {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
 }
 .snapshot-heading b {
   margin-left: 10px;
@@ -1423,7 +1431,10 @@ h2 {
     flex-basis: 100%;
     margin: 0;
   }
-  .snapshot-heading > .text-link {
+  .snapshot-actions {
+    gap: 12px;
+  }
+  .snapshot-actions .text-link {
     font-size: 12px;
     white-space: nowrap;
   }

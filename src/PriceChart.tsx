@@ -7,11 +7,13 @@ export function PriceChart({
   day,
   selected,
   onSelect,
+  onPreview,
   onEvidence,
 }: {
   day: Day;
   selected: number;
   onSelect: (index: number) => void;
+  onPreview?: (index: number) => void;
   onEvidence: (event: TriggerClick) => void;
 }) {
   const valid = day.points.flatMap((point) => (point.rcePlnMwh === null ? [] : [point.rcePlnMwh]));
@@ -58,6 +60,12 @@ export function PriceChart({
         role="img"
         aria-label="Rynkowa Cena Energii dla wybranego dnia"
         onPointerMove={(event) => {
+          const box = event.currentTarget.getBoundingClientRect();
+          const x = ((event.clientX - box.left) / box.width) * width;
+          const index = Math.max(0, Math.min(day.points.length - 1, Math.floor((x - 38) / step)));
+          (onPreview ?? onSelect)(index);
+        }}
+        onPointerDown={(event) => {
           const box = event.currentTarget.getBoundingClientRect();
           const x = ((event.clientX - box.left) / box.width) * width;
           onSelect(Math.max(0, Math.min(day.points.length - 1, Math.floor((x - 38) / step))));

@@ -10,6 +10,7 @@ import {
   CircleHelp,
   Database,
   Leaf,
+  Link2,
   PlugZap,
   RefreshCw,
   ShieldCheck,
@@ -26,6 +27,7 @@ import { Timeline } from "./Timeline";
 import { PriceChart } from "./PriceChart";
 import { useDay } from "./useDay";
 import { useDashboardDay } from "./useDashboardDay";
+import { MIN_DATE, buildReadingHref, findQuarterIndex, isValidDashboardDate } from "./readingLink";
 import {
   dateLabel,
   fullTime,
@@ -209,25 +211,50 @@ function Guidance({ point }: { point: Point | undefined }) {
   );
 }
 export function App() {
-  const { date, now, selectDate } = useDashboardDay();
-  const [selection, setSelection] = useState<{ date: string; index: number } | null>(null);
+  const { date, pathname, requestedStart, now, selectDate, selectQuarter, selectLatest } =
+    useDashboardDay();
+  const [preview, setPreview] = useState<{
+    date: string;
+    requestedStart: string | null;
+    index: number;
+  } | null>(null);
   const [sourceRequest, setSourceRequest] = useState<EvidenceRequest | null>(null);
   const { data, error, loading, refresh } = useDay(date);
   const latest = data ? latestIndex(data.points, now) : null;
-  const selected = data
-    ? Math.min(
-        (selection?.date === date ? selection.index : null) ?? latest ?? 0,
-        data.points.length - 1,
-      )
-    : 0;
+  const requested = data ? findQuarterIndex(data.points, requestedStart) : null;
+  const committedSelected = data ? Math.min(requested ?? latest ?? 0, data.points.length - 1) : 0;
+  const activePreview =
+    preview && preview.date === date && preview.requestedStart === requestedStart
+      ? preview.index
+      : null;
+  const selected = data ? Math.min(activePreview ?? committedSelected, data.points.length - 1) : 0;
   const point = data?.points[selected];
   const latestPoint = latest === null ? undefined : data?.points[latest];
   const status = observationState(latestPoint, date, now);
-  const selectInterval = useCallback((index: number) => setSelection({ date, index }), [date]);
+  const shareHref = data && point ? buildReadingHref(pathname, data.date, point.start) : null;
+  const previewInterval = useCallback(
+    (index: number) => setPreview({ date, requestedStart, index }),
+    [date, requestedStart],
+  );
+  const selectInterval = useCallback(
+    (index: number) => {
+      setPreview(null);
+      if (!data) return;
+      const target = data.points[index];
+      if (!target || index === committedSelected) return;
+      selectQuarter(data.date, target.start);
+    },
+    [committedSelected, data, selectQuarter],
+  );
   function changeDate(value: string) {
-    if (!value || value < "2024-06-14" || value > today()) return;
+    if (!isValidDashboardDate(value)) return;
+    setPreview(null);
     selectDate(value);
-    setSelection(null);
+  }
+  function resetToLatest() {
+    setPreview(null);
+    if (latest === null || (committedSelected === latest && requested === null)) return;
+    selectLatest();
   }
   function evidence(event: TriggerClick, source: SourceId | null = null) {
     setSourceRequest({ source, origin: triggerPoint(event) });
@@ -240,7 +267,11 @@ export function App() {
       </a>
       <header className="site-header">
         <div className="header-inner">
-          <a className="brand" href="/" aria-label="Prąd Polski — strona główna">
+          <a
+            className="brand"
+            href={import.meta.env.BASE_URL}
+            aria-label="Prąd Polski — strona główna"
+          >
             <span className="brand-mark">
               <Zap size={25} strokeWidth={2.5} />
             </span>
@@ -279,7 +310,7 @@ export function App() {
               <button
                 type="button"
                 className="icon-button"
-                disabled={date <= "2024-06-14"}
+                disabled={date <= MIN_DATE}
                 onClick={() => changeDate(shiftDate(date, -1))}
                 aria-label="Poprzedni dzień"
               >
@@ -292,7 +323,7 @@ export function App() {
               <input
                 id="selected-date"
                 type="date"
-                min="2024-06-14"
+                min={MIN_DATE}
                 max={today()}
                 value={date}
                 onChange={(event) => changeDate(event.target.value)}
@@ -312,7 +343,6 @@ export function App() {
               className="today-button"
               onClick={() => {
                 changeDate(today());
-                setSelection(null);
               }}
             >
               Dzisiaj
@@ -372,14 +402,22 @@ export function App() {
                 WYBRANY ODCZYT <b>{point ? intervalLabel(point) : "—"}</b>
                 <span className="snapshot-date">{dateLabel(date)}</span>
               </span>
-              <button
-                type="button"
-                className="text-link"
-                disabled={latest === null}
-                onClick={() => setSelection(null)}
-              >
-                Ostatni pomiar <ArrowRight size={14} />
-              </button>
+              <div className="snapshot-actions">
+                {shareHref && (
+                  <a className="text-link" href={shareHref}>
+                    <Link2 size={14} aria-hidden />
+                    Udostępnij odczyt
+                  </a>
+                )}
+                <button
+                  type="button"
+                  className="text-link"
+                  disabled={latest === null}
+                  onClick={resetToLatest}
+                >
+                  Ostatni pomiar <ArrowRight size={14} />
+                </button>
+              </div>
             </div>
             <div className="stats-grid">
               <Stat
@@ -434,7 +472,12 @@ export function App() {
               />
             </div>
             <div className="primary-grid">
-              <Timeline day={data} selected={selected} onSelect={selectInterval} />
+              <Timeline
+                day={data}
+                selected={selected}
+                onSelect={selectInterval}
+                onPreview={previewInterval}
+              />
               <FlowMap point={point} onEvidence={(event) => evidence(event, "flows")} />
             </div>
             <Guidance point={point} />
@@ -444,6 +487,7 @@ export function App() {
                 day={data}
                 selected={selected}
                 onSelect={selectInterval}
+                onPreview={previewInterval}
                 onEvidence={(event) => evidence(event, "prices")}
               />
               <TariffCard />

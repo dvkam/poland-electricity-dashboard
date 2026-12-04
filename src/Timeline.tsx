@@ -6,8 +6,13 @@ import { useChartWidth } from "./useChartWidth";
 import { fuels, generationIntervalLabel, numberLabel, timeLabel } from "./data";
 import type { Day } from "./data";
 
-type Props = { day: Day; selected: number; onSelect: (index: number) => void };
-export function Timeline({ day, selected, onSelect }: Props) {
+type Props = {
+  day: Day;
+  selected: number;
+  onSelect: (index: number) => void;
+  onPreview?: (index: number) => void;
+};
+export function Timeline({ day, selected, onSelect, onPreview }: Props) {
   const [view, setView] = useState<"mix" | "demand">("mix");
   const points = day.points;
   const chosen = points[selected];
@@ -80,6 +85,12 @@ export function Timeline({ day, selected, onSelect }: Props) {
           role="img"
           aria-label="Wykres produkcji i zapotrzebowania. Wybierz kwadrans suwakiem poniżej."
           onPointerMove={(event) => {
+            const bounds = event.currentTarget.getBoundingClientRect();
+            const x = ((event.clientX - bounds.left) / bounds.width) * width;
+            const index = Math.min(points.length - 1, Math.max(0, Math.floor((x - left) / step)));
+            (onPreview ?? onSelect)(index);
+          }}
+          onPointerDown={(event) => {
             const bounds = event.currentTarget.getBoundingClientRect();
             const x = ((event.clientX - bounds.left) / bounds.width) * width;
             onSelect(Math.min(points.length - 1, Math.max(0, Math.floor((x - left) / step))));
