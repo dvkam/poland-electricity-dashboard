@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { today } from "./data";
 
 type DaySelection = { kind: "today" } | { kind: "history"; date: string };
@@ -9,8 +9,12 @@ export function selectedDate(selection: DaySelection, now: number): string {
 
 export function useDashboardDay() {
   const [selection, setSelection] = useState<DaySelection>({ kind: "today" });
-  const pendingSelection = useRef(selection);
   const [now, setNow] = useState(Date.now);
+  const date = selectedDate(selection, now);
+  const pendingDate = useRef(date);
+  useLayoutEffect(() => {
+    pendingDate.current = date;
+  }, [date]);
   useEffect(() => {
     const update = () => setNow(Date.now());
     const interval = window.setInterval(update, 30_000);
@@ -24,10 +28,10 @@ export function useDashboardDay() {
     const current = Date.now();
     const next: DaySelection =
       date === today(current) ? { kind: "today" } : { kind: "history", date };
-    pendingSelection.current = next;
+    pendingDate.current = date;
     setNow(current);
     setSelection(next);
   }, []);
-  const getPendingDate = useCallback(() => selectedDate(pendingSelection.current, Date.now()), []);
-  return { date: selectedDate(selection, now), now, selectDate, getPendingDate };
+  const getPendingDate = useCallback(() => pendingDate.current, []);
+  return { date, now, selectDate, getPendingDate };
 }

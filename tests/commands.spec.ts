@@ -108,6 +108,19 @@ test("same-tick date commands advance from the pending date and respect its boun
   await expect(date).toHaveValue("2026-10-25");
 });
 
+test("previous day uses the displayed date before the dashboard clock ticks at midnight", async ({
+  page,
+}) => {
+  await page.clock.setFixedTime(new Date("2026-10-25T22:59:45Z"));
+  await page.reload();
+  const date = page.getByLabel("Dzień danych");
+  await expect(date).toHaveValue("2026-10-25");
+  await page.clock.setFixedTime(new Date("2026-10-25T23:00:01Z"));
+  await expect(date).toHaveValue("2026-10-25");
+  await drive(page, { type: "date.previous" });
+  await expect(date).toHaveValue("2026-10-24");
+});
+
 test("keyboard, chart pointers and summary links share the selected quarter", async ({ page }) => {
   const slider = page.getByRole("slider");
   await drive(page, { type: "interval.select", index: 51 });
