@@ -68,14 +68,41 @@ export const pointSchema = z.object({
   guidance: z.number().int().min(0).max(3).nullable(),
   guidancePublishedAt: timestamp.nullable(),
 });
-export const daySchema = z.object({
-  schemaVersion: z.literal(1),
-  date: z.string(),
-  timezone: z.literal("Europe/Warsaw"),
-  generatedAt: timestamp,
-  sources: z.array(sourceSchema),
-  points: z.array(pointSchema).min(92).max(100),
-});
+const quarterMs = 15 * 60_000;
+export const daySchema = z
+  .object({
+    schemaVersion: z.literal(1),
+    date: z.string(),
+    timezone: z.literal("Europe/Warsaw"),
+    generatedAt: timestamp,
+    sources: z.array(sourceSchema),
+    points: z.array(pointSchema).min(92).max(100),
+  })
+  .refine(({ sources }) => new Set(sources.map(({ id }) => id)).size === sources.length, {
+    path: ["sources"],
+    message: "Source IDs must be unique",
+  })
+  .refine(
+    ({ date, points }) => {
+      const first = points[0];
+      if (!first) return false;
+      const start = Date.parse(first.start);
+      const end = start + points.length * quarterMs;
+      return (
+        start % quarterMs === 0 &&
+        today(start) === date &&
+        today(start - 1) !== date &&
+        today(end - 1) === date &&
+        today(end) !== date &&
+        points.every(
+          (point, index) =>
+            Date.parse(point.start) === start + index * quarterMs &&
+            Date.parse(point.end) === start + (index + 1) * quarterMs,
+        )
+      );
+    },
+    { path: ["points"], message: "Quarters must cover the Warsaw day in chronological order" },
+  );
 export type Day = z.infer<typeof daySchema>;
 export type Point = z.infer<typeof pointSchema>;
 export type Source = z.infer<typeof sourceSchema>;

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { fixtureDay } from "../tests/fixtures";
 import {
   daySchema,
   latestIndex,
@@ -42,6 +43,27 @@ describe("electricity data semantics", () => {
   });
   it("rejects unvalidated upstream payloads", () => {
     expect(daySchema.safeParse({ points: [{ demandMw: "10000" }] }).success).toBe(false);
+  });
+  it.each(["2026-03-29", "2026-09-14", "2026-10-25"])(
+    "accepts the complete Warsaw quarter grid on %s",
+    (date) => {
+      expect(daySchema.safeParse(fixtureDay(date)).success).toBe(true);
+    },
+  );
+  it("rejects invalid quarter grids and duplicate sources", () => {
+    const day = fixtureDay();
+    const [first, second, ...rest] = day.points;
+    if (!first || !second) throw new Error("Missing test quarters");
+    const invalid = [
+      { ...day, date: "2026-10-24" },
+      { ...day, points: day.points.slice(0, -1) },
+      { ...day, points: day.points.slice(1) },
+      { ...day, points: [first, first, ...rest] },
+      { ...day, points: [second, first, ...rest] },
+      { ...day, points: [{ ...first, end: second.end }, second, ...rest] },
+      { ...day, sources: [...day.sources, ...day.sources] },
+    ];
+    for (const payload of invalid) expect(daySchema.safeParse(payload).success).toBe(false);
   });
   it("retains negative prices", () => {
     expect(pointSchema.parse({ ...empty, rcePlnMwh: -100 }).rcePlnMwh).toBe(-100);

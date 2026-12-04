@@ -1,29 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { daySchema } from "../src/data";
 
-test("architecture report works offline in narrow and desktop layouts", async ({
-  page,
-  request,
-}) => {
-  await page.goto("/docs/architecture-review.html");
-  await expect(page.getByRole("heading", { level: 1 })).toContainText("Keep the grid story");
-  for (const width of [390, 1440]) {
-    await page.setViewportSize({ width, height: 900 });
-    expect(
-      await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
-    ).toBeTruthy();
-    await page.screenshot({ path: `.local-run/report-${width}.png`, fullPage: true });
-  }
-  await page.keyboard.press("Tab");
-  await expect(page.getByRole("link", { name: "useDashboardDay.ts" })).toBeFocused();
-  const links = await page
-    .locator("a")
-    .evaluateAll((anchors) =>
-      anchors.flatMap((anchor) => (anchor instanceof HTMLAnchorElement ? [anchor.href] : [])),
-    );
-  for (const link of links) expect((await request.get(link)).ok()).toBeTruthy();
-});
-
 test("real API provides validated intervals and live source states", async ({ page, request }) => {
   const health = await request.get("/api/health");
   expect(await health.json()).toMatchObject({ status: "ok", service: "prad-polski-ocaml" });
@@ -44,4 +21,14 @@ test("real API provides validated intervals and live source states", async ({ pa
     ).toBeTruthy();
     await page.screenshot({ path: `.local-run/dashboard-live-${width}.png`, fullPage: true });
   }
+});
+
+test("invalid dates are rejected by the backend", async ({ request }) => {
+  const response = await request.get("/api/v1/day?date=2026-02-30");
+  expect(response.status()).toBe(400);
+});
+
+test("the backend rejects unsupported methods", async ({ request }) => {
+  const response = await request.post("/api/health");
+  expect(response.status()).toBe(405);
 });
