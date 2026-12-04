@@ -78,8 +78,9 @@ export function Timeline({ day, selected, onSelect }: Props) {
         <svg
           viewBox={`0 0 ${width} ${height}`}
           role="img"
-          aria-label="Wykres produkcji i zapotrzebowania. Wybierz kwadrans suwakiem poniżej."
-          onPointerMove={(event) => {
+          aria-label="Wykres produkcji i zapotrzebowania. Kliknij lub użyj suwaka poniżej, aby wybrać kwadrans."
+          onPointerUp={(event) => {
+            if (!event.isPrimary || event.button !== 0) return;
             const bounds = event.currentTarget.getBoundingClientRect();
             const x = ((event.clientX - bounds.left) / bounds.width) * width;
             onSelect(Math.min(points.length - 1, Math.max(0, Math.floor((x - left) / step))));

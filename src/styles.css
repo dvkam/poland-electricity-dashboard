@@ -359,6 +359,15 @@ a:focus-visible {
   color: #778595;
   margin-bottom: 13px;
 }
+.snapshot-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px 18px;
+}
+.snapshot-actions .text-link {
+  white-space: nowrap;
+}
 .snapshot-heading b {
   margin-left: 10px;
   color: #4a5869;
@@ -539,6 +548,7 @@ h2 {
   height: auto;
   display: block;
   touch-action: pan-y;
+  cursor: pointer;
 }
 .axis-label {
   font-family: "DM Sans", sans-serif;
@@ -824,6 +834,7 @@ h2 {
   width: 100%;
   display: block;
   margin: 15px 0;
+  cursor: pointer;
 }
 .tariff-panel {
   background: linear-gradient(135deg, #fff 45%, #fafbfe);
@@ -1423,9 +1434,9 @@ h2 {
     flex-basis: 100%;
     margin: 0;
   }
-  .snapshot-heading > .text-link {
-    font-size: 12px;
-    white-space: nowrap;
+  .snapshot-actions {
+    flex-direction: column;
+    align-items: flex-end;
   }
   .stats-grid {
     gap: 10px;

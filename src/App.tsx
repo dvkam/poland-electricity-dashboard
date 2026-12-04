@@ -1,4 +1,4 @@
-import { useCallback, useLayoutEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import {
   Activity,
   ArrowDownToLine,
@@ -10,6 +10,7 @@ import {
   CircleHelp,
   Database,
   Leaf,
+  Link,
   PlugZap,
   RefreshCw,
   ShieldCheck,
@@ -25,7 +26,7 @@ import { FlowMap } from "./FlowMap";
 import { Timeline } from "./Timeline";
 import { PriceChart } from "./PriceChart";
 import { useDay } from "./useDay";
-import { useDashboardDay } from "./useDashboardDay";
+import { earliestDate, useDashboardDay } from "./useDashboardDay";
 import {
   dateLabel,
   fullTime,
@@ -209,25 +210,20 @@ function Guidance({ point }: { point: Point | undefined }) {
   );
 }
 export function App() {
-  const { date, now, selectDate } = useDashboardDay();
-  const [selection, setSelection] = useState<{ date: string; index: number } | null>(null);
+  const { date, now, start, selectDate, selectQuarter, shareHref } = useDashboardDay();
   const [sourceRequest, setSourceRequest] = useState<EvidenceRequest | null>(null);
   const { data, error, loading, refresh } = useDay(date);
   const latest = data ? latestIndex(data.points, now) : null;
-  const selected = data
-    ? Math.min(
-        (selection?.date === date ? selection.index : null) ?? latest ?? 0,
-        data.points.length - 1,
-      )
-    : 0;
+  const linked =
+    start === undefined ? -1 : (data?.points.findIndex((p) => Date.parse(p.start) === start) ?? -1);
+  const selected = linked >= 0 ? linked : (latest ?? 0);
   const point = data?.points[selected];
-  const latestPoint = latest === null ? undefined : data?.points[latest];
-  const status = observationState(latestPoint, date, now);
-  const selectInterval = useCallback((index: number) => setSelection({ date, index }), [date]);
-  function changeDate(value: string) {
-    if (!value || value < "2024-06-14" || value > today()) return;
-    selectDate(value);
-    setSelection(null);
+  const observation = observationState(point, date, now);
+  const status =
+    selected !== latest && observation !== "Brak pomiaru" ? "Dane historyczne" : observation;
+  function selectInterval(index: number) {
+    const next = data?.points[index];
+    if (next) selectQuarter(next.start, index === selected);
   }
   function evidence(event: TriggerClick, source: SourceId | null = null) {
     setSourceRequest({ source, origin: triggerPoint(event) });
@@ -279,8 +275,8 @@ export function App() {
               <button
                 type="button"
                 className="icon-button"
-                disabled={date <= "2024-06-14"}
-                onClick={() => changeDate(shiftDate(date, -1))}
+                disabled={date <= earliestDate}
+                onClick={() => selectDate(shiftDate(date, -1))}
                 aria-label="Poprzedni dzień"
               >
                 <ChevronLeft size={18} />
@@ -292,29 +288,22 @@ export function App() {
               <input
                 id="selected-date"
                 type="date"
-                min="2024-06-14"
+                min={earliestDate}
                 max={today()}
                 value={date}
-                onChange={(event) => changeDate(event.target.value)}
+                onChange={(event) => selectDate(event.target.value)}
               />
               <button
                 type="button"
                 className="icon-button"
                 disabled={date >= today()}
-                onClick={() => changeDate(shiftDate(date, 1))}
+                onClick={() => selectDate(shiftDate(date, 1))}
                 aria-label="Następny dzień"
               >
                 <ChevronRight size={18} />
               </button>
             </div>
-            <button
-              type="button"
-              className="today-button"
-              onClick={() => {
-                changeDate(today());
-                setSelection(null);
-              }}
-            >
+            <button type="button" className="today-button" onClick={() => selectDate(today())}>
               Dzisiaj
             </button>
           </div>
@@ -325,9 +314,9 @@ export function App() {
               className={`status-dot ${status === "Dane opóźnione" ? "delayed" : status === "Brak pomiaru" ? "missing" : ""}`}
             />
             <span>{loading && !data ? "Pobieranie danych ze źródeł" : status}</span>
-            {latestPoint && (
-              <span className="muted" title={fullTime(latestPoint.end)}>
-                · {generationIntervalLabel(latestPoint)}
+            {point && (
+              <span className="muted" title={fullTime(point.generationEnd ?? point.end)}>
+                · {generationIntervalLabel(point)}
               </span>
             )}
           </div>
@@ -372,14 +361,23 @@ export function App() {
                 WYBRANY ODCZYT <b>{point ? intervalLabel(point) : "—"}</b>
                 <span className="snapshot-date">{dateLabel(date)}</span>
               </span>
-              <button
-                type="button"
-                className="text-link"
-                disabled={latest === null}
-                onClick={() => setSelection(null)}
-              >
-                Ostatni pomiar <ArrowRight size={14} />
-              </button>
+              <div className="snapshot-actions">
+                {point && (
+                  <a className="text-link" href={shareHref(point.start)}>
+                    Udostępnij odczyt <Link size={14} aria-hidden />
+                  </a>
+                )}
+                <button
+                  type="button"
+                  className="text-link"
+                  disabled={latest === null}
+                  onClick={() => {
+                    if (latest !== null) selectInterval(latest);
+                  }}
+                >
+                  Ostatni pomiar <ArrowRight size={14} />
+                </button>
+              </div>
             </div>
             <div className="stats-grid">
               <Stat

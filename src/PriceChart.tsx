@@ -56,8 +56,9 @@ export function PriceChart({
         ref={ref}
         viewBox={`0 0 ${width} 169`}
         role="img"
-        aria-label="Rynkowa Cena Energii dla wybranego dnia"
-        onPointerMove={(event) => {
+        aria-label="Rynkowa Cena Energii dla wybranego dnia. Kliknij, aby wybrać kwadrans."
+        onPointerUp={(event) => {
+          if (!event.isPrimary || event.button !== 0) return;
           const box = event.currentTarget.getBoundingClientRect();
           const x = ((event.clientX - box.left) / box.width) * width;
           onSelect(Math.max(0, Math.min(day.points.length - 1, Math.floor((x - 38) / step))));
