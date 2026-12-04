@@ -10,7 +10,7 @@ Install Node.js (see [package.json](package.json)), npm, opam and curl 7.84 or n
 
 ```sh
 cd backend
-opam switch create . ocaml-base-compiler.5.5.0
+opam switch create . ocaml-base-compiler.5.5.2
 opam install . --deps-only --locked
 opam exec -- dune exec bin/main.exe
 ```
