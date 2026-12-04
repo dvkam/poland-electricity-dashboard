@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { today } from "./data";
 
 type DaySelection = { kind: "today" } | { kind: "history"; date: string };
@@ -19,13 +19,10 @@ export function useDashboardDay() {
       document.removeEventListener("visibilitychange", update);
     };
   }, []);
-  return {
-    date: selectedDate(selection, now),
-    now,
-    selectDate: (date: string) => {
-      const current = Date.now();
-      setNow(current);
-      setSelection(date === today(current) ? { kind: "today" } : { kind: "history", date });
-    },
-  };
+  const selectDate = useCallback((date: string) => {
+    const current = Date.now();
+    setNow(current);
+    setSelection(date === today(current) ? { kind: "today" } : { kind: "history", date });
+  }, []);
+  return { date: selectedDate(selection, now), now, selectDate };
 }

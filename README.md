@@ -26,6 +26,17 @@ Open http://127.0.0.1:5173. See [.env.example](.env.example) for configuration. 
 
 Local API: `GET /api/health` and `GET /api/v1/day?date=YYYY-MM-DD`. Service health does not imply current provider readings. Keep one backend process per data directory; back up `DATA_DIR` if you need to reproduce readings before the provider revises them.
 
+## Browser interaction API
+
+After the dashboard mounts, use `window.dashboard`. The [command schema and types](src/commands.ts) define every payload, and `commands` lists their names.
+
+```js
+const api = window.dashboard;
+api.dispatch({ type: "timeline.view", view: "demand" });
+```
+
+`dispatch` returns `{ ok: true }` or `{ ok: false, error }`. `getState()` reads the committed UI state; use `subscribe(listener)` to wait for later updates, such as a date change or data load. It returns an unsubscribe function. Browser popup and download policies still apply.
+
 ## Verify
 
 Run `npm run check` and `opam exec -- dune runtest --root backend`. The [CI workflow](.github/workflows/check.yml) runs fixture-backed browser and source checks without live feeds. To run the full browser suite locally, run `npm run test:e2e` with both services started and the replay executable built (`opam exec -- dune build --root backend test/replay_day.exe`). Set `PLAYWRIGHT_CHANNEL=chromium` to use Playwright Chromium instead of installed Edge.

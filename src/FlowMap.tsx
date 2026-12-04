@@ -1,5 +1,6 @@
 import { Disclosure } from "./Disclosure";
-import type { TriggerClick } from "./triggerMotion";
+import { triggerPoint } from "./triggerMotion";
+import type { Dispatch, ViewState } from "./commands";
 import { ArrowDownLeft, ArrowUpRight, MoveUpRight } from "lucide-react";
 import { intervalLabel, numberLabel, timeLabel } from "./data";
 import "./flows.css";
@@ -18,10 +19,12 @@ const countries = [
 ] as const;
 export function FlowMap({
   point,
-  onEvidence,
+  ui,
+  dispatch,
 }: {
   point: Point | undefined;
-  onEvidence: (event: TriggerClick) => void;
+  ui: ViewState;
+  dispatch: Dispatch;
 }) {
   return (
     <section className="panel flow-panel" aria-labelledby="flow-heading">
@@ -33,7 +36,10 @@ export function FlowMap({
         <button
           className="icon-button"
           type="button"
-          onClick={onEvidence}
+          data-command="evidence.open"
+          onClick={(event) =>
+            dispatch({ type: "evidence.open", source: "flows" }, { origin: triggerPoint(event) })
+          }
           aria-label="Źródła przepływów"
         >
           <MoveUpRight size={19} />
@@ -151,7 +157,13 @@ export function FlowMap({
         </span>
         <span>MW · {point ? timeLabel(point.start) : "—"}</span>
       </div>
-      <Disclosure variant="border-readings" label="Tabela przepływów na granicach">
+      <Disclosure
+        id="borders"
+        variant="border-readings"
+        label="Tabela przepływów na granicach"
+        ui={ui}
+        dispatch={dispatch}
+      >
         <table>
           <caption>Saldo dla Polski{point ? " · " + intervalLabel(point) : ""}</caption>
           <thead>

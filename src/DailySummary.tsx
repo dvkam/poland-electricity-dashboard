@@ -1,5 +1,6 @@
 import { Disclosure } from "./Disclosure";
 import { memo } from "react";
+import type { DisclosureId, Dispatch, ViewState } from "./commands";
 import { ArrowUpRight, Leaf, Sun, Zap } from "lucide-react";
 import {
   completedGeneration,
@@ -101,15 +102,26 @@ function summarize(points: readonly Point[], now: number) {
 function IntervalLinks({
   items,
   title,
-  onSelect,
+  id,
+  focus,
+  ui,
+  dispatch,
 }: {
   items: Reading[];
   title: string;
-  onSelect: (index: number) => void;
+  id: DisclosureId;
+  focus: "timeline" | "price";
+  ui: ViewState;
+  dispatch: Dispatch;
 }) {
   function link(item: Reading) {
     return (
-      <button className="text-link" type="button" onClick={() => onSelect(item.index)}>
+      <button
+        className="text-link"
+        type="button"
+        data-command="interval.select"
+        onClick={() => dispatch({ type: "interval.select", index: item.index, focus })}
+      >
         {intervalLabel(item)} <ArrowUpRight size={14} aria-hidden />
       </button>
     );
@@ -118,7 +130,13 @@ function IntervalLinks({
   if (!first) return null;
   if (items.length === 1) return link(first);
   return (
-    <Disclosure variant="summary-intervals" label={`${title} (${items.length})`}>
+    <Disclosure
+      id={id}
+      variant="summary-intervals"
+      label={`${title} (${items.length})`}
+      ui={ui}
+      dispatch={dispatch}
+    >
       <ul>
         {items.map((item) => (
           <li key={item.start}>{link(item)}</li>
@@ -131,18 +149,16 @@ function IntervalLinks({
 export const DailySummary = memo(function DailySummary({
   day,
   now,
-  onSelect,
+  ui,
+  dispatch,
 }: {
   day: Day;
   now: number;
-  onSelect: (index: number) => void;
+  ui: ViewState;
+  dispatch: Dispatch;
 }) {
   const summary = summarize(day.points, now);
   const time = (count: number) => coveredTime(count, day.points.length);
-  function inspect(index: number, target: string) {
-    onSelect(index);
-    document.getElementById(target)?.focus();
-  }
   return (
     <section className="stories-section" aria-labelledby="stories-heading">
       <div className="section-title">
@@ -163,7 +179,10 @@ export const DailySummary = memo(function DailySummary({
           <IntervalLinks
             items={summary.peaks}
             title="Przedziały z maksimum"
-            onSelect={(i) => inspect(i, "timeline-slider")}
+            id="solar"
+            focus="timeline"
+            ui={ui}
+            dispatch={dispatch}
           />
         </article>
         <article className="story">
@@ -183,7 +202,10 @@ export const DailySummary = memo(function DailySummary({
           <IntervalLinks
             items={summary.contributors}
             title="Pomiary w obliczeniu"
-            onSelect={(i) => inspect(i, "timeline-slider")}
+            id="renewables"
+            focus="timeline"
+            ui={ui}
+            dispatch={dispatch}
           />
         </article>
         <article className="story">
@@ -198,11 +220,20 @@ export const DailySummary = memo(function DailySummary({
           <IntervalLinks
             items={summary.minima}
             title="Przedziały z minimum"
-            onSelect={(i) => inspect(i, "price-heading")}
+            id="prices"
+            focus="price"
+            ui={ui}
+            dispatch={dispatch}
           />
         </article>
       </div>
-      <Disclosure variant="summary-coverage" label="Dostępność danych w ciągu dnia">
+      <Disclosure
+        id="coverage"
+        variant="summary-coverage"
+        label="Dostępność danych w ciągu dnia"
+        ui={ui}
+        dispatch={dispatch}
+      >
         <div className="coverage-grid">
           {summary.feeds.map((feed) => (
             <section className="coverage-feed" key={feed.name}>
