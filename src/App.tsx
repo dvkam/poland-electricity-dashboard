@@ -223,7 +223,7 @@ function Guidance({ point, dispatch }: { point: Point | undefined; dispatch: Dis
   );
 }
 export function App() {
-  const { date, now, selectDate } = useDashboardDay();
+  const { date, now, selectDate, getPendingDate } = useDashboardDay();
   const [selection, setSelection] = useState<{ date: string; index: number } | null>(null);
   const [presentation, setPresentation] = useState({ date, ui: initialView });
   const { ui } = presentation;
@@ -258,9 +258,9 @@ export function App() {
         case "date.set":
           return changeDate(action.date);
         case "date.previous":
-          return changeDate(shiftDate(date, -1));
+          return changeDate(shiftDate(getPendingDate(), -1));
         case "date.next":
-          return changeDate(shiftDate(date, 1));
+          return changeDate(shiftDate(getPendingDate(), 1));
         case "date.today":
           return changeDate(today());
         case "day.refresh":
@@ -312,7 +312,7 @@ export function App() {
       }
       return { ok: true };
     },
-    [data, date, error, latest, loading, refresh, selectDate],
+    [data, date, error, getPendingDate, latest, loading, refresh, selectDate],
   );
   const followingLatest = selection?.date !== date;
   const snapshot = useMemo(

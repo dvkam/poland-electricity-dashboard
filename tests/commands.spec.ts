@@ -81,6 +81,33 @@ test("date controls, refresh, and retry use the same loading path", async ({ pag
   }
 });
 
+test("same-tick date commands advance from the pending date and respect its bounds", async ({
+  page,
+}) => {
+  const date = page.getByLabel("Dzień danych");
+  const previous = await page.evaluate(() => {
+    const api = window.dashboard;
+    return [api.dispatch({ type: "date.previous" }), api.dispatch({ type: "date.previous" })];
+  });
+  expect(previous).toEqual([{ ok: true }, { ok: true }]);
+  await expect(date).toHaveValue("2026-10-23");
+
+  const next = await page.evaluate(() => {
+    const api = window.dashboard;
+    return [
+      api.dispatch({ type: "date.next" }),
+      api.dispatch({ type: "date.next" }),
+      api.dispatch({ type: "date.next" }),
+    ];
+  });
+  expect(next).toEqual([
+    { ok: true },
+    { ok: true },
+    { ok: false, error: "Date is outside the available range" },
+  ]);
+  await expect(date).toHaveValue("2026-10-25");
+});
+
 test("keyboard, chart pointers and summary links share the selected quarter", async ({ page }) => {
   const slider = page.getByRole("slider");
   await drive(page, { type: "interval.select", index: 51 });
