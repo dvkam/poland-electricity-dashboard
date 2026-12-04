@@ -33,6 +33,7 @@ import { useDashboardApi } from "./useDashboardApi";
 import { earliestDate, readingIndex, shareReadingHref } from "./readingLink";
 import {
   dateLabel,
+  fallbackInterval,
   fullTime,
   intervalLabel,
   generationIntervalLabel,
@@ -210,7 +211,7 @@ function Guidance({ point, dispatch }: { point: Point | undefined; dispatch: Dis
             ? "Brak wskazania Kompasu dla tego okresu"
             : labels[advice]}
         </b>
-        <span>Energetyczny Kompas PSE · wskazanie dla systemu, nie obietnica oszczędności</span>
+        <span>Energetyczny Kompas PSE · wskazanie, nie pomiar ani obietnica oszczędności</span>
       </div>
       <CommandLink
         href={navigation.compass}
@@ -230,6 +231,11 @@ export function App() {
   const currentDate = today(now);
   const [presentation, setPresentation] = useState({ date, ui: initialView });
   const { ui } = presentation;
+  const evidenceOpener = useRef<HTMLButtonElement | null>(null);
+  const restoreEvidenceFocus = useCallback(() => {
+    evidenceOpener.current?.focus({ preventScroll: true });
+    evidenceOpener.current = null;
+  }, []);
   const { data, error, loading, refresh } = useDay(date);
   const summary = useMemo(() => (data ? summarize(data.points, now) : null), [data, now]);
   const availableDisclosures = useMemo(
@@ -255,14 +261,18 @@ export function App() {
     }
   }
   const latest = data ? latestIndex(data.points, now) : null;
+  const fallback = data && latest === null ? fallbackInterval(data.points, now) : null;
+  const startingIndex = latest ?? fallback?.index ?? null;
   const selection = data
     ? readingIndex(data.points, preview?.date === date ? preview.start : (reading?.start ?? null))
     : null;
-  const selected = selection ?? latest ?? 0;
+  const selected = selection ?? startingIndex ?? 0;
   const point = data?.points[selected];
   const shareHref = point ? shareReadingHref(new URL(window.location.href), date, point) : null;
   const latestPoint = latest === null ? undefined : data?.points[latest];
-  const status = observationState(latestPoint, date, now);
+  const status =
+    fallback?.label ??
+    (data ? observationState(latestPoint, date, now) : "Brak danych dla wybranego dnia");
   const dispatch = useCallback<Dispatch>(
     (input, options) => {
       const parsed = commandSchema.safeParse(input);
@@ -305,7 +315,7 @@ export function App() {
           }
           selectReading(
             { date, start: new Date(target.start).toISOString() },
-            action.index === (latest ?? 0),
+            action.index === (startingIndex ?? 0),
           );
           if (action.focus) {
             document
@@ -315,8 +325,8 @@ export function App() {
           break;
         }
         case "interval.latest":
-          if (latest === null || getPendingDate() !== date)
-            return { ok: false, error: "No latest measurement" };
+          if (startingIndex === null || getPendingDate() !== date)
+            return { ok: false, error: "No available interval" };
           selectReading(date === today() ? null : { date, start: null });
           break;
         case "interval.share":
@@ -329,6 +339,9 @@ export function App() {
           downloadCsv(data);
           break;
         case "navigate": {
+          if (action.to === "stories" && !data) {
+            return { ok: false, error: "Day summary is not available" };
+          }
           const href = navigation[action.to];
           if (action.to === "compass" || action.newTab) window.open(href, "_blank", "noreferrer");
           else window.location.assign(href);
@@ -350,6 +363,9 @@ export function App() {
           if (action.type === "disclosure.set" && !availableDisclosures[action.id]) {
             return { ok: false, error: "Disclosure is not available" };
           }
+          if (action.type === "evidence.open" && options?.trigger) {
+            evidenceOpener.current = options.trigger;
+          }
           setPresentation((state) => ({
             ...state,
             ui: reduceView(state.ui, action, options?.origin ?? null),
@@ -363,12 +379,12 @@ export function App() {
       date,
       error,
       getPendingDate,
-      latest,
       loading,
       refresh,
       selectReading,
       setPreview,
       shareHref,
+      startingIndex,
     ],
   );
   const followingLatest = selection === null;
@@ -390,7 +406,10 @@ export function App() {
   );
   useDashboardApi(dispatch, snapshot);
   function evidence(event: TriggerClick, source?: SourceId) {
-    dispatch({ type: "evidence.open", source }, { origin: triggerPoint(event) });
+    dispatch(
+      { type: "evidence.open", source },
+      { origin: triggerPoint(event), trigger: event.currentTarget },
+    );
   }
   const sourceIssues = data?.sources.filter((source) => source.error);
   return (
@@ -429,13 +448,15 @@ export function App() {
             >
               Przegląd
             </CommandLink>
-            <CommandLink
-              href={navigation.stories}
-              command={{ type: "navigate", to: "stories" }}
-              dispatch={dispatch}
-            >
-              Dzisiaj w energetyce
-            </CommandLink>
+            {data && (
+              <CommandLink
+                href={navigation.stories}
+                command={{ type: "navigate", to: "stories" }}
+                dispatch={dispatch}
+              >
+                Podsumowanie dnia
+              </CommandLink>
+            )}
             <button type="button" data-command="evidence.open" onClick={(event) => evidence(event)}>
               Dane i metodologia <ArrowUpRight size={14} />
             </button>
@@ -505,13 +526,16 @@ export function App() {
         <div className="status-strip">
           <div>
             <span
-              className={`status-dot ${status === "Dane opóźnione" ? "delayed" : status === "Brak pomiaru" ? "missing" : ""}`}
+              className={`status-dot ${status === "Dane opóźnione" ? "delayed" : !latestPoint ? "missing" : ""}`}
             />
             <span>{loading && !data ? "Pobieranie danych ze źródeł" : status}</span>
             {latestPoint && (
               <span className="muted" title={fullTime(latestPoint.end)}>
                 · {generationIntervalLabel(latestPoint)}
               </span>
+            )}
+            {data && !latestPoint && (
+              <span className="muted">· Brak zakończonych pomiarów produkcji i popytu</span>
             )}
           </div>
           <button
@@ -562,7 +586,7 @@ export function App() {
           <>
             <div className="snapshot-heading">
               <span>
-                WYBRANY ODCZYT <b>{point ? intervalLabel(point) : "—"}</b>
+                WYBRANY PRZEDZIAŁ <b>{point ? intervalLabel(point) : "—"}</b>
                 <span className="snapshot-date">{dateLabel(date)}</span>
               </span>
               <div className="snapshot-actions">
@@ -580,11 +604,11 @@ export function App() {
                 <button
                   type="button"
                   className="text-link"
-                  disabled={latest === null}
+                  disabled={startingIndex === null}
                   data-command="interval.latest"
                   onClick={() => dispatch({ type: "interval.latest" })}
                 >
-                  Ostatni pomiar <ArrowRight size={14} />
+                  {fallback?.label ?? "Ostatni pomiar"} <ArrowRight size={14} />
                 </button>
               </div>
             </div>
@@ -699,7 +723,13 @@ export function App() {
         </span>
         <span>Niezależny projekt · Dane wstępne · Czas: Europe/Warsaw</span>
       </footer>
-      <Evidence request={ui.evidence} day={data} point={point} dispatch={dispatch} />
+      <Evidence
+        request={ui.evidence}
+        day={data}
+        point={point}
+        dispatch={dispatch}
+        restoreFocus={restoreEvidenceFocus}
+      />
     </>
   );
 }

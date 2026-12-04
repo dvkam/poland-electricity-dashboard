@@ -1,4 +1,5 @@
 import { defineConfig } from "@playwright/test";
+const webkit = process.env["PLAYWRIGHT_BROWSER"] === "webkit";
 export default defineConfig({
   ...(process.env["REPLAY_ONLY"]
     ? {
@@ -16,8 +17,8 @@ export default defineConfig({
   fullyParallel: false,
   use: {
     baseURL: "http://127.0.0.1:5173",
-    browserName: "chromium",
-    channel: process.env["PLAYWRIGHT_CHANNEL"] === "chromium" ? undefined : "msedge",
+    browserName: webkit ? "webkit" : "chromium",
+    channel: webkit || process.env["PLAYWRIGHT_CHANNEL"] === "chromium" ? undefined : "msedge",
     screenshot: "only-on-failure",
     trace: "retain-on-failure",
   },

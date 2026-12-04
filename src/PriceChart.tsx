@@ -2,7 +2,8 @@ import { triggerPoint } from "./triggerMotion";
 import type { Dispatch } from "./commands";
 import { ArrowUpRight } from "lucide-react";
 import { useChartWidth } from "./useChartWidth";
-import { numberLabel, timeLabel } from "./data";
+import { HourTicks, QuarterSlider, QuarterTargets } from "./ChartSelection";
+import { intervalLabel, numberLabel } from "./data";
 import type { Day } from "./data";
 export function PriceChart({
   day,
@@ -21,6 +22,7 @@ export function PriceChart({
   const y = (value: number) => 135 - ((value - low) / (high - low)) * 112;
   const { ref, width } = useChartWidth<SVGSVGElement>(810);
   const step = (width - 50) / day.points.length;
+  const chosen = day.points[selected];
   return (
     <section className="panel price-panel" aria-labelledby="price-heading">
       <div className="panel-heading">
@@ -36,7 +38,10 @@ export function PriceChart({
           aria-label="Źródło i definicja RCE"
           data-command="evidence.open"
           onClick={(event) =>
-            dispatch({ type: "evidence.open", source: "prices" }, { origin: triggerPoint(event) })
+            dispatch(
+              { type: "evidence.open", source: "prices" },
+              { origin: triggerPoint(event), trigger: event.currentTarget },
+            )
           }
         >
           <ArrowUpRight size={19} />
@@ -50,7 +55,8 @@ export function PriceChart({
           Maksimum <b>{numberLabel(max, 2)}</b>
         </span>
         <span className="price-selected">
-          {numberLabel(day.points[selected]?.rcePlnMwh ?? null, 2)} <small>wybrany kwadrans</small>
+          {numberLabel(chosen?.rcePlnMwh ?? null, 2)}{" "}
+          <small>Wybrany kwadrans: {chosen ? intervalLabel(chosen) : "—"}</small>
         </span>
       </div>
       <svg
@@ -58,16 +64,8 @@ export function PriceChart({
         ref={ref}
         viewBox={`0 0 ${width} 169`}
         role="img"
-        aria-label="Rynkowa Cena Energii dla wybranego dnia"
-        data-command="interval.preview"
-        onPointerMove={(event) => {
-          const box = event.currentTarget.getBoundingClientRect();
-          const x = ((event.clientX - box.left) / box.width) * width;
-          dispatch({
-            type: "interval.preview",
-            index: Math.max(0, Math.min(day.points.length - 1, Math.floor((x - 38) / step))),
-          });
-        }}
+        aria-label="Rynkowa Cena Energii dla wybranego dnia. Wybierz kwadrans suwakiem poniżej."
+        data-command="interval.select"
       >
         <line x1="38" x2={width - 12} y1={y(0)} y2={y(0)} stroke="#dce2e8" />
         <text x="30" y={y(0) + 4} textAnchor="end" className="axis-label">
@@ -77,26 +75,35 @@ export function PriceChart({
           point.rcePlnMwh === null ? null : (
             <rect
               key={point.start}
-              x={38 + index * step}
+              x={38 + index * step + step * 0.15}
               y={Math.min(y(0), y(point.rcePlnMwh))}
-              width={Math.max(1, step - 1.2)}
+              width={step * 0.7}
               height={Math.max(1, Math.abs(y(point.rcePlnMwh) - y(0)))}
               rx="1"
               fill={index === selected ? "#cf3346" : point.rcePlnMwh < 0 ? "#3f9b8f" : "#eeb5ba"}
             />
           ),
         )}
-        {day.points.map((point, index) =>
-          index % 16 === 0 ? (
-            <text key={point.start} x={38 + index * step} y="161" className="axis-label">
-              {timeLabel(point.start)}
-            </text>
-          ) : null,
-        )}
+        <HourTicks points={day.points} left={38} step={step} y={161} />
+        <QuarterTargets
+          points={day.points}
+          left={38}
+          top={0}
+          step={step}
+          height={149}
+          dispatch={dispatch}
+        />
       </svg>
+      <QuarterSlider
+        id="price-slider"
+        label="Kwadrans ceny RCE"
+        points={day.points}
+        selected={selected}
+        dispatch={dispatch}
+      />
       <p className="chart-footnote">
-        Wskaźnik RCE publikowany przez PSE. To nie jest pełna cena na rachunku ani indeks każdej
-        oferty dynamicznej.
+        Wybierz kwadrans na wykresie lub suwakiem. Wskaźnik RCE publikowany przez PSE nie jest pełną
+        ceną na rachunku ani indeksem każdej oferty dynamicznej.
       </p>
     </section>
   );

@@ -38,7 +38,10 @@ export function FlowMap({
           type="button"
           data-command="evidence.open"
           onClick={(event) =>
-            dispatch({ type: "evidence.open", source: "flows" }, { origin: triggerPoint(event) })
+            dispatch(
+              { type: "evidence.open", source: "flows" },
+              { origin: triggerPoint(event), trigger: event.currentTarget },
+            )
           }
           aria-label="Źródła przepływów"
         >

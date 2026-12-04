@@ -1,9 +1,10 @@
-import { useLayoutEffect, useRef } from "react";
+import { useLayoutEffect } from "react";
 import { reveal, triggerPoint } from "./triggerMotion";
 import type { Dispatch, ViewState } from "./commands";
 import { ChartNoAxesCombined } from "lucide-react";
 import { useChartWidth } from "./useChartWidth";
-import { fuels, generationIntervalLabel, numberLabel, timeLabel } from "./data";
+import { HourTicks, QuarterSlider, QuarterTargets } from "./ChartSelection";
+import { fuels, generationIntervalLabel, numberLabel } from "./data";
 import type { Day } from "./data";
 
 type Props = {
@@ -17,25 +18,11 @@ export function Timeline({ day, selected, view, origin, dispatch }: Props) {
   const points = day.points;
   const chosen = points[selected];
   const { ref, width } = useChartWidth<HTMLDivElement>(900);
-  const drag = useRef<{ pointerId: number; index: number | null } | null>(null);
-  useLayoutEffect(() => {
-    function finishDrag(event: PointerEvent) {
-      const pending = drag.current;
-      if (!pending || event.pointerId !== pending.pointerId) return;
-      drag.current = null;
-      if (pending.index !== null) dispatch({ type: "interval.select", index: pending.index });
-    }
-    window.addEventListener("pointerup", finishDrag, true);
-    window.addEventListener("pointercancel", finishDrag, true);
-    return () => {
-      window.removeEventListener("pointerup", finishDrag, true);
-      window.removeEventListener("pointercancel", finishDrag, true);
-    };
-  }, [dispatch]);
   useLayoutEffect(() => {
     if (ref.current) reveal(ref.current, origin ?? null);
   }, [ref, view, origin]);
   const height = 252;
+  const demandColor = "#df3545";
   const left = 46;
   const right = 14;
   const top = 18;
@@ -99,16 +86,8 @@ export function Timeline({ day, selected, view, origin, dispatch }: Props) {
         <svg
           viewBox={`0 0 ${width} ${height}`}
           role="img"
-          aria-label="Wykres produkcji i zapotrzebowania. Wybierz kwadrans suwakiem poniżej."
-          data-command="interval.preview"
-          onPointerMove={(event) => {
-            const bounds = event.currentTarget.getBoundingClientRect();
-            const x = ((event.clientX - bounds.left) / bounds.width) * width;
-            dispatch({
-              type: "interval.preview",
-              index: Math.min(points.length - 1, Math.max(0, Math.floor((x - left) / step))),
-            });
-          }}
+          aria-label={`Wykres ${view === "mix" ? "produkcji i zapotrzebowania" : "zapotrzebowania"}. Wybierz kwadrans suwakiem poniżej.`}
+          data-command="interval.select"
         >
           <defs>
             <pattern id="no-data" width="5" height="5" patternUnits="userSpaceOnUse">
@@ -126,7 +105,7 @@ export function Timeline({ day, selected, view, origin, dispatch }: Props) {
               </g>
             );
           })}
-          <text x={left - 10} y={10} textAnchor="end" className="axis-label">
+          <text x={left - 10} y={12} textAnchor="end" className="axis-label">
             GW
           </text>
           {view === "mix" &&
@@ -168,7 +147,7 @@ export function Timeline({ day, selected, view, origin, dispatch }: Props) {
               key={path}
               d={path}
               fill="none"
-              stroke={view === "mix" ? "#263242" : "#df3545"}
+              stroke={view === "mix" ? "#263242" : demandColor}
               strokeWidth={view === "mix" ? 2 : 3}
               strokeDasharray={view === "mix" ? "5 4" : undefined}
             />
@@ -191,59 +170,46 @@ export function Timeline({ day, selected, view, origin, dispatch }: Props) {
               strokeWidth={2}
             />
           )}
-          {points.map((point, index) =>
-            index % 16 === 0 ? (
-              <text key={point.start} x={left + index * step} y={height - 5} className="axis-label">
-                {timeLabel(point.start)}
-              </text>
-            ) : null,
-          )}
+          <HourTicks points={points} left={left} step={step} y={height - 5} />
+          <QuarterTargets
+            points={points}
+            left={left}
+            top={top}
+            step={step}
+            height={plotHeight}
+            dispatch={dispatch}
+          />
         </svg>
       </div>
-      <label className="sr-only" htmlFor="timeline-slider">
-        Wybierz kwadrans
-      </label>
-      <input
+      <QuarterSlider
         id="timeline-slider"
-        className="timeline-slider"
-        type="range"
-        min={0}
-        max={points.length - 1}
-        value={selected}
-        data-command="interval.select"
-        onPointerDown={(event) => {
-          if (event.isPrimary && event.button === 0) {
-            drag.current = { pointerId: event.pointerId, index: null };
-          }
-        }}
-        onChange={(event) => {
-          const index = Number(event.target.value);
-          if (drag.current) {
-            drag.current.index = index;
-            dispatch({ type: "interval.preview", index });
-          } else {
-            dispatch({ type: "interval.select", index });
-          }
-        }}
-        aria-valuetext={
-          chosen ? timeLabel(chosen.start) + " " + new Date(chosen.start).toISOString() : ""
-        }
+        label="Wybierz kwadrans"
+        points={points}
+        selected={selected}
+        dispatch={dispatch}
       />
       <div className="chart-legend">
-        {fuels.map((fuel) => (
-          <span key={fuel.key}>
-            <i style={{ background: fuel.color }} />
-            {fuel.short}
-          </span>
-        ))}
+        {view === "mix" &&
+          fuels.map((fuel) => (
+            <span key={fuel.key}>
+              <i style={{ background: fuel.color }} />
+              {fuel.short}
+            </span>
+          ))}
         <span>
-          <i className="dashed" />
+          {view === "mix" ? (
+            <i className="dashed" />
+          ) : (
+            <i className="solid" style={{ background: demandColor }} />
+          )}
           Popyt
         </span>
       </div>
       <div className="chart-footnote">
-        Wybierz kwadrans suwakiem. Historyczne średnie godzinowe produkcji i popytu obejmują cztery
-        kwadranse, nie są osobnymi pomiarami. Kreskowanie oznacza brak danych.
+        Wybierz kwadrans na wykresie lub suwakiem.{" "}
+        {view === "mix"
+          ? "Historyczne średnie godzinowe produkcji i popytu obejmują cztery kwadranse. Kreskowanie oznacza brak danych o produkcji."
+          : "Historyczne średnie godzinowe popytu obejmują cztery kwadranse. Przerwy w linii oznaczają brak danych o popycie."}
       </div>
     </section>
   );
