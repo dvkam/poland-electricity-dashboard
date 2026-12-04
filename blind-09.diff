@@ -1,0 +1,641 @@
+Repository gate: pass
+Built bundle size (root JS + CSS, uncompressed): 379322 bytes
+
+diff --git a/src/App.tsx b/src/App.tsx
+--- a/src/App.tsx
++++ b/src/App.tsx
+@@ -25,7 +25,7 @@ import { FlowMap } from "./FlowMap";
+ import { Timeline } from "./Timeline";
+ import { PriceChart } from "./PriceChart";
+ import { useDay } from "./useDay";
+-import { useDashboardDay } from "./useDashboardDay";
++import { firstDashboardDate, readingUrl, useDashboardDay } from "./useDashboardDay";
+ import {
+   dateLabel,
+   fullTime,
+@@ -209,26 +209,36 @@ function Guidance({ point }: { point: Point | undefined }) {
+   );
+ }
+ export function App() {
+-  const { date, now, selectDate } = useDashboardDay();
+-  const [selection, setSelection] = useState<{ date: string; index: number } | null>(null);
++  const {
++    date,
++    now,
++    start,
++    preview,
++    setPreview,
++    selectDate,
++    selectToday,
++    selectQuarter,
++    selectLatest,
++  } = useDashboardDay();
+   const [sourceRequest, setSourceRequest] = useState<EvidenceRequest | null>(null);
+   const { data, error, loading, refresh } = useDay(date);
+   const latest = data ? latestIndex(data.points, now) : null;
+-  const selected = data
+-    ? Math.min(
+-        (selection?.date === date ? selection.index : null) ?? latest ?? 0,
+-        data.points.length - 1,
+-      )
+-    : 0;
++  const linkedIndex =
++    start === null
++      ? -1
++      : (data?.points.findIndex((point) => Date.parse(point.start) === start) ?? -1);
++  const committed = linkedIndex >= 0 ? linkedIndex : (latest ?? 0);
++  const selected = preview ?? committed;
+   const point = data?.points[selected];
+   const latestPoint = latest === null ? undefined : data?.points[latest];
+   const status = observationState(latestPoint, date, now);
+-  const selectInterval = useCallback((index: number) => setSelection({ date, index }), [date]);
+-  function changeDate(value: string) {
+-    if (!value || value < "2024-06-14" || value > today()) return;
+-    selectDate(value);
+-    setSelection(null);
+-  }
++  const selectInterval = useCallback(
++    (index: number) => {
++      const nextPoint = data?.points[index];
++      if (nextPoint) selectQuarter(Date.parse(nextPoint.start), index === committed);
++    },
++    [committed, data, selectQuarter],
++  );
+   function evidence(event: TriggerClick, source: SourceId | null = null) {
+     setSourceRequest({ source, origin: triggerPoint(event) });
+   }
+@@ -279,8 +289,8 @@ export function App() {
+               <button
+                 type="button"
+                 className="icon-button"
+-                disabled={date <= "2024-06-14"}
+-                onClick={() => changeDate(shiftDate(date, -1))}
++                disabled={date <= firstDashboardDate}
++                onClick={() => selectDate(shiftDate(date, -1))}
+                 aria-label="Poprzedni dzień"
+               >
+                 <ChevronLeft size={18} />
+@@ -292,29 +302,22 @@ export function App() {
+               <input
+                 id="selected-date"
+                 type="date"
+-                min="2024-06-14"
++                min={firstDashboardDate}
+                 max={today()}
+                 value={date}
+-                onChange={(event) => changeDate(event.target.value)}
++                onChange={(event) => selectDate(event.target.value)}
+               />
+               <button
+                 type="button"
+                 className="icon-button"
+                 disabled={date >= today()}
+-                onClick={() => changeDate(shiftDate(date, 1))}
++                onClick={() => selectDate(shiftDate(date, 1))}
+                 aria-label="Następny dzień"
+               >
+                 <ChevronRight size={18} />
+               </button>
+             </div>
+-            <button
+-              type="button"
+-              className="today-button"
+-              onClick={() => {
+-                changeDate(today());
+-                setSelection(null);
+-              }}
+-            >
++            <button type="button" className="today-button" onClick={selectToday}>
+               Dzisiaj
+             </button>
+           </div>
+@@ -372,14 +375,24 @@ export function App() {
+                 WYBRANY ODCZYT <b>{point ? intervalLabel(point) : "—"}</b>
+                 <span className="snapshot-date">{dateLabel(date)}</span>
+               </span>
+-              <button
+-                type="button"
+-                className="text-link"
+-                disabled={latest === null}
+-                onClick={() => setSelection(null)}
+-              >
+-                Ostatni pomiar <ArrowRight size={14} />
+-              </button>
++              <div className="snapshot-actions">
++                {point && (
++                  <a
++                    className="text-link"
++                    href={readingUrl(window.location.href, date, Date.parse(point.start)).href}
++                  >
++                    Udostępnij odczyt
++                  </a>
++                )}
++                <button
++                  type="button"
++                  className="text-link"
++                  disabled={latest === null}
++                  onClick={() => selectLatest(committed === latest)}
++                >
++                  Ostatni pomiar <ArrowRight size={14} />
++                </button>
++              </div>
+             </div>
+             <div className="stats-grid">
+               <Stat
+@@ -434,7 +447,12 @@ export function App() {
+               />
+             </div>
+             <div className="primary-grid">
+-              <Timeline day={data} selected={selected} onSelect={selectInterval} />
++              <Timeline
++                day={data}
++                selected={selected}
++                onSelect={selectInterval}
++                onPreview={setPreview}
++              />
+               <FlowMap point={point} onEvidence={(event) => evidence(event, "flows")} />
+             </div>
+             <Guidance point={point} />
+@@ -444,6 +462,7 @@ export function App() {
+                 day={data}
+                 selected={selected}
+                 onSelect={selectInterval}
++                onPreview={setPreview}
+                 onEvidence={(event) => evidence(event, "prices")}
+               />
+               <TariffCard />
+diff --git a/src/PriceChart.tsx b/src/PriceChart.tsx
+--- a/src/PriceChart.tsx
++++ b/src/PriceChart.tsx
+@@ -1,4 +1,5 @@
+ import type { TriggerClick } from "./triggerMotion";
++import type { PointerEvent } from "react";
+ import { ArrowUpRight } from "lucide-react";
+ import { useChartWidth } from "./useChartWidth";
+ import { numberLabel, timeLabel } from "./data";
+@@ -7,11 +8,13 @@ export function PriceChart({
+   day,
+   selected,
+   onSelect,
++  onPreview,
+   onEvidence,
+ }: {
+   day: Day;
+   selected: number;
+   onSelect: (index: number) => void;
++  onPreview: (index: number | null) => void;
+   onEvidence: (event: TriggerClick) => void;
+ }) {
+   const valid = day.points.flatMap((point) => (point.rcePlnMwh === null ? [] : [point.rcePlnMwh]));
+@@ -22,6 +25,11 @@ export function PriceChart({
+   const y = (value: number) => 135 - ((value - low) / (high - low)) * 112;
+   const { ref, width } = useChartWidth<SVGSVGElement>(810);
+   const step = (width - 50) / day.points.length;
++  function indexAtPointer(event: PointerEvent<SVGSVGElement>) {
++    const box = event.currentTarget.getBoundingClientRect();
++    const x = ((event.clientX - box.left) / box.width) * width;
++    return Math.max(0, Math.min(day.points.length - 1, Math.floor((x - 38) / step)));
++  }
+   return (
+     <section className="panel price-panel" aria-labelledby="price-heading">
+       <div className="panel-heading">
+@@ -57,10 +65,10 @@ export function PriceChart({
+         viewBox={`0 0 ${width} 169`}
+         role="img"
+         aria-label="Rynkowa Cena Energii dla wybranego dnia"
+-        onPointerMove={(event) => {
+-          const box = event.currentTarget.getBoundingClientRect();
+-          const x = ((event.clientX - box.left) / box.width) * width;
+-          onSelect(Math.max(0, Math.min(day.points.length - 1, Math.floor((x - 38) / step))));
++        onPointerMove={(event) => onPreview(indexAtPointer(event))}
++        onPointerLeave={() => onPreview(null)}
++        onPointerUp={(event) => {
++          if (event.button === 0) onSelect(indexAtPointer(event));
+         }}
+       >
+         <line x1="38" x2={width - 12} y1={y(0)} y2={y(0)} stroke="#dce2e8" />
+diff --git a/src/Timeline.tsx b/src/Timeline.tsx
+--- a/src/Timeline.tsx
++++ b/src/Timeline.tsx
+@@ -1,4 +1,5 @@
+ import { useLayoutEffect, useRef, useState } from "react";
++import type { PointerEvent } from "react";
+ import { reveal, triggerPoint } from "./triggerMotion";
+ import type { TriggerClick, TriggerPoint } from "./triggerMotion";
+ import { ChartNoAxesCombined } from "lucide-react";
+@@ -6,8 +7,13 @@ import { useChartWidth } from "./useChartWidth";
+ import { fuels, generationIntervalLabel, numberLabel, timeLabel } from "./data";
+ import type { Day } from "./data";
+ 
+-type Props = { day: Day; selected: number; onSelect: (index: number) => void };
+-export function Timeline({ day, selected, onSelect }: Props) {
++type Props = {
++  day: Day;
++  selected: number;
++  onSelect: (index: number) => void;
++  onPreview: (index: number | null) => void;
++};
++export function Timeline({ day, selected, onSelect, onPreview }: Props) {
+   const [view, setView] = useState<"mix" | "demand">("mix");
+   const points = day.points;
+   const chosen = points[selected];
+@@ -33,6 +39,11 @@ export function Timeline({ day, selected, onSelect }: Props) {
+   );
+   const ceiling = Math.ceil(maxValue / 5000) * 5000;
+   const step = plotWidth / points.length;
++  function indexAtPointer(event: PointerEvent<SVGSVGElement>) {
++    const bounds = event.currentTarget.getBoundingClientRect();
++    const x = ((event.clientX - bounds.left) / bounds.width) * width;
++    return Math.min(points.length - 1, Math.max(0, Math.floor((x - left) / step)));
++  }
+   const y = (value: number) => top + plotHeight - (value / ceiling) * plotHeight;
+   const demandSegments: string[] = [];
+   let current = "";
+@@ -79,10 +90,10 @@ export function Timeline({ day, selected, onSelect }: Props) {
+           viewBox={`0 0 ${width} ${height}`}
+           role="img"
+           aria-label="Wykres produkcji i zapotrzebowania. Wybierz kwadrans suwakiem poniżej."
+-          onPointerMove={(event) => {
+-            const bounds = event.currentTarget.getBoundingClientRect();
+-            const x = ((event.clientX - bounds.left) / bounds.width) * width;
+-            onSelect(Math.min(points.length - 1, Math.max(0, Math.floor((x - left) / step))));
++          onPointerMove={(event) => onPreview(indexAtPointer(event))}
++          onPointerLeave={() => onPreview(null)}
++          onPointerUp={(event) => {
++            if (event.button === 0) onSelect(indexAtPointer(event));
+           }}
+         >
+           <defs>
+diff --git a/src/selection.test.ts b/src/selection.test.ts
+--- a/src/selection.test.ts
++++ b/src/selection.test.ts
+@@ -1,6 +1,6 @@
+ import { describe, expect, it } from "vitest";
+ import { intervalLabel, latestIndex, observationState, pointSchema } from "./data";
+-import { selectedDate } from "./useDashboardDay";
++import { readReadingSelection, selectedDate } from "./useDashboardDay";
+ 
+ describe("Warsaw observation selection", () => {
+   it("keeps the repeated autumn hour unambiguous", () => {
+@@ -19,6 +19,45 @@ describe("Warsaw observation selection", () => {
+     expect(selectedDate({ kind: "today" }, now)).toBe("2026-10-25");
+     expect(selectedDate({ kind: "history", date: "2026-10-23" }, now)).toBe("2026-10-23");
+   });
++  it("validates the Warsaw date and matches UTC quarters by instant", () => {
++    const now = Date.parse("2026-10-25T12:00:00Z");
++    const read = (date: string, start?: string) => {
++      const params = new URLSearchParams({ date });
++      if (start !== undefined) params.set("start", start);
++      return readReadingSelection(params, now);
++    };
++    for (const date of ["2026-02-30", "2024-06-13", "2026-10-26", "2026-9-14"]) {
++      expect(read(date, "2026-10-25T01:15:00Z")).toEqual({ kind: "today" });
++    }
++    for (const start of [
++      undefined,
++      "nonsense",
++      "2026-10-25",
++      "2026-10-25T01:15:00",
++      "2026-10-25T01:15:00.0001Z",
++      "2026-10-25T01:16:00Z",
++      "2026-10-24T21:45:00Z",
++      "2026-10-25T23:00:00Z",
++    ]) {
++      expect(read("2026-10-25", start)).toEqual({
++        kind: "history",
++        date: "2026-10-25",
++        start: null,
++      });
++    }
++    for (const start of [
++      "2026-10-24T22:00:00Z",
++      "2026-10-25T00:15:00Z",
++      "2026-10-25T01:15:00.000Z",
++      "2026-10-25T22:45:00+00:00",
++    ]) {
++      expect(read("2026-10-25", start)).toEqual({
++        kind: "history",
++        date: "2026-10-25",
++        start: Date.parse(start),
++      });
++    }
++  });
+   it("represents no observation rather than silently selecting a future measurement", () => {
+     const point = pointSchema.parse({
+       start: "2026-10-24T22:00:00Z",
+diff --git a/src/styles.css b/src/styles.css
+--- a/src/styles.css
++++ b/src/styles.css
+@@ -353,6 +353,7 @@ a:focus-visible {
+   display: flex;
+   justify-content: space-between;
+   align-items: center;
++  gap: 10px;
+   font-size: 12px;
+   font-weight: 600;
+   letter-spacing: 1px;
+@@ -371,6 +372,16 @@ a:focus-visible {
+   letter-spacing: 0;
+   font-size: 12px;
+ }
++.snapshot-actions {
++  display: flex;
++  align-items: center;
++  gap: 12px;
++  white-space: nowrap;
++}
++.snapshot-actions a {
++  text-decoration: underline;
++  text-underline-offset: 2px;
++}
+ .text-link {
+   display: inline-flex;
+   align-items: center;
+@@ -1423,9 +1434,10 @@ h2 {
+     flex-basis: 100%;
+     margin: 0;
+   }
+-  .snapshot-heading > .text-link {
+-    font-size: 12px;
+-    white-space: nowrap;
++  .snapshot-actions {
++    flex-direction: column;
++    align-items: flex-end;
++    gap: 5px;
+   }
+   .stats-grid {
+     gap: 10px;
+diff --git a/src/useDashboardDay.ts b/src/useDashboardDay.ts
+--- a/src/useDashboardDay.ts
++++ b/src/useDashboardDay.ts
+@@ -1,31 +1,104 @@
+-import { useEffect, useState } from "react";
++import { useCallback, useEffect, useState } from "react";
++import { z } from "zod";
+ import { today } from "./data";
+ 
+-type DaySelection = { kind: "today" } | { kind: "history"; date: string };
++export const firstDashboardDate = "2024-06-14";
++const isoDate = z.iso.date();
++const utcDateTime = z.iso.datetime();
++
++type DaySelection = { kind: "today" } | { kind: "history"; date: string; start?: number | null };
+ 
+ export function selectedDate(selection: DaySelection, now: number): string {
+   return selection.kind === "today" ? today(now) : selection.date;
+ }
+ 
++export function isDashboardDate(date: string, now = Date.now()): boolean {
++  return date >= firstDashboardDate && date <= today(now) && isoDate.safeParse(date).success;
++}
++
++export function readReadingSelection(params: URLSearchParams, now = Date.now()): DaySelection {
++  const date = params.get("date");
++  if (!date || !isDashboardDate(date, now)) return { kind: "today" };
++  const utcStart = params.get("start")?.replace(/\+00:00$/, "Z");
++  const start =
++    utcStart &&
++    utcDateTime.safeParse(utcStart).success &&
++    /T\d{2}:\d{2}(?::00(?:\.0+)?)?Z$/.test(utcStart)
++      ? Date.parse(utcStart)
++      : NaN;
++  return {
++    kind: "history",
++    date,
++    start: start % 900_000 === 0 && today(start) === date ? start : null,
++  };
++}
++
++export function readingUrl(href: string, date: string | null, start: number | null = null): URL {
++  const url = new URL(href);
++  if (date === null) url.searchParams.delete("date");
++  else url.searchParams.set("date", date);
++  if (start === null) url.searchParams.delete("start");
++  else url.searchParams.set("start", new Date(start).toISOString());
++  return url;
++}
++
+ export function useDashboardDay() {
+-  const [selection, setSelection] = useState<DaySelection>({ kind: "today" });
++  const [selection, setSelection] = useState(() =>
++    readReadingSelection(new URLSearchParams(window.location.search)),
++  );
+   const [now, setNow] = useState(Date.now);
++  const [preview, setPreview] = useState<number | null>(null);
+   useEffect(() => {
+     const update = () => setNow(Date.now());
++    const restore = () => {
++      const current = Date.now();
++      setNow(current);
++      setSelection(readReadingSelection(new URLSearchParams(window.location.search), current));
++      setPreview(null);
++    };
+     const interval = window.setInterval(update, 30_000);
+     document.addEventListener("visibilitychange", update);
++    window.addEventListener("popstate", restore);
+     return () => {
+       window.clearInterval(interval);
+       document.removeEventListener("visibilitychange", update);
++      window.removeEventListener("popstate", restore);
+     };
+   }, []);
++
++  const navigate = useCallback((date: string | null, start: number | null, replace: boolean) => {
++    const href = window.location.href;
++    const url = readingUrl(href, date, start);
++    if (url.href !== href) {
++      if (replace) window.history.replaceState(null, "", url);
++      else window.history.pushState(null, "", url);
++    }
++    setNow(Date.now());
++    setSelection(date === null ? { kind: "today" } : { kind: "history", date, start });
++    setPreview(null);
++  }, []);
++
++  const date = selectedDate(selection, now);
++  const start = selection.kind === "history" ? (selection.start ?? null) : null;
+   return {
+-    date: selectedDate(selection, now),
++    date,
+     now,
+-    selectDate: (date: string) => {
+-      const current = Date.now();
+-      setNow(current);
+-      setSelection(date === today(current) ? { kind: "today" } : { kind: "history", date });
++    start,
++    preview,
++    setPreview,
++    selectDate: (value: string) => {
++      if (isDashboardDate(value) && value !== date) navigate(value, null, false);
++    },
++    selectToday: () => navigate(null, null, date === today() && start === null),
++    selectQuarter: useCallback(
++      (value: number, alreadyDisplayed: boolean) => {
++        if (value !== start) navigate(date, value, alreadyDisplayed);
++        else setPreview(null);
++      },
++      [date, navigate, start],
++    ),
++    selectLatest: (alreadyDisplayed: boolean) => {
++      if (start !== null) navigate(date, null, alreadyDisplayed);
+     },
+   };
+ }
+diff --git a/tests/dashboard.spec.ts b/tests/dashboard.spec.ts
+--- a/tests/dashboard.spec.ts
++++ b/tests/dashboard.spec.ts
+@@ -1,13 +1,16 @@
+ import { expect, test } from "@playwright/test";
++import type { Page } from "@playwright/test";
+ import { fixtureDay } from "./fixtures";
+ 
+-test.beforeEach(async ({ page }) => {
++async function installReadingFixture(page: Page) {
+   await page.clock.install({ time: new Date("2026-10-25T12:00:00Z") });
+   await page.route("**/api/v1/day?*", (route) => {
+     const date = new URL(route.request().url()).searchParams.get("date") ?? "2026-10-25";
+     return route.fulfill({ json: fixtureDay(date) });
+   });
+-});
++}
++
++test.beforeEach(async ({ page }) => installReadingFixture(page));
+ test("shared selection, tariffs, source dialog and CSV work on a 25-hour day", async ({ page }) => {
+   const errors: string[] = [];
+   page.on("pageerror", (error) => errors.push(error.message));
+@@ -99,6 +102,123 @@ test("repeated hours have distinct visible offsets", async ({ page }) => {
+   await expect(page.locator(".interval-label")).toContainText("02:15–02:30 (UTC+1)");
+ });
+ 
++for (const path of ["/", "/energetyka/monitor/"]) {
++  test(`shares either repeated-hour reading on ${path} with a fresh browser`, async ({
++    page,
++    browser,
++  }) => {
++    await page.goto(path + "?date=2026-10-25&start=2026-10-25T00:15:00Z");
++    const share = page.getByRole("link", { name: "Udostępnij odczyt" });
++    const heading = page.locator(".snapshot-heading");
++    const initialHistory = await page.evaluate(() => history.length);
++    await expect(heading).toContainText("02:15–02:30 (UTC+2)");
++    await expect(share).toBeVisible();
++    expect(await page.evaluate(() => history.length)).toBe(initialHistory);
++    const context = await browser.newContext();
++    try {
++      const fresh = await context.newPage();
++      await installReadingFixture(fresh);
++      const slider = page.getByRole("slider", { name: "Wybierz kwadrans" });
++      for (const [index, utc, offset, price] of [
++        ["9", "00", "UTC+2", "209,00"],
++        ["13", "01", "UTC+1", "213,00"],
++      ] as const) {
++        await slider.fill(index);
++        const href = new URL((await share.getAttribute("href"))!);
++        expect(href.pathname).toBe(path);
++        expect(href.searchParams.get("date")).toBe("2026-10-25");
++        expect(href.searchParams.get("start")).toBe(`2026-10-25T${utc}:15:00.000Z`);
++        await fresh.goto(href.href);
++        await expect(fresh.locator(".snapshot-heading")).toContainText(`02:15–02:30 (${offset})`);
++        await expect(fresh.getByRole("slider", { name: "Wybierz kwadrans" })).toHaveValue(index);
++        await expect(fresh.locator(".price-selected")).toContainText(price);
++        await fresh.getByRole("button", { name: "Źródło i definicja RCE" }).click();
++        await expect(fresh.getByRole("dialog")).toContainText(`02:15–02:30 (${offset})`);
++      }
++    } finally {
++      await context.close();
++    }
++  });
++}
++
++test("chart previews leave history alone and Back and Forward restore explicit readings", async ({
++  page,
++}) => {
++  await page.goto("/");
++  const day = page.getByLabel("Dzień danych");
++  const slider = page.getByRole("slider", { name: "Wybierz kwadrans" });
++  const initialHistory = await page.evaluate(() => history.length);
++  const chart = page.getByRole("img", { name: /Wykres produkcji i zapotrzebowania/ });
++  const position = { x: 2, y: 20 };
++  await chart.hover({ position });
++  await expect(slider).toHaveValue("0");
++  expect(new URL(page.url()).search).toBe("");
++  await chart.click({ position });
++  await expect(page).toHaveURL(/date=2026-10-25&start=2026-10-24T22/);
++  await chart.click({ position });
++  expect(await page.evaluate(() => history.length)).toBe(initialHistory + 1);
++
++  await day.fill("2026-09-14");
++  await expect(page).toHaveURL(/date=2026-09-14$/);
++  await expect(slider).toHaveValue("95");
++  await slider.fill("48");
++  await expect(page).toHaveURL(/date=2026-09-14&start=2026-09-14T10/);
++  await page.goBack();
++  await expect(day).toHaveValue("2026-09-14");
++  await expect(slider).toHaveValue("95");
++  await page.goBack();
++  await expect(day).toHaveValue("2026-10-25");
++  await expect(slider).toHaveValue("0");
++  await page.goBack();
++  await expect(slider).toHaveValue("55");
++  await page.goForward();
++  await expect(slider).toHaveValue("0");
++  await page.goForward();
++  await expect(day).toHaveValue("2026-09-14");
++  await expect(slider).toHaveValue("95");
++  await page.goForward();
++  await expect(slider).toHaveValue("48");
++});
++
++test("retrying a failed linked day restores the intended quarter without showing the old day", async ({
++  page,
++}) => {
++  await page.goto("/?date=2026-09-14&start=2026-09-14T10:00:00Z");
++  const day = page.getByLabel("Dzień danych");
++  const slider = page.getByRole("slider", { name: "Wybierz kwadrans" });
++  await expect(slider).toHaveValue("48");
++  await day.fill("2026-10-25");
++  await expect(slider).toHaveValue("55");
++  await page.route("**/api/v1/day?date=2026-09-14", (route) => route.fulfill({ status: 503 }), {
++    times: 1,
++  });
++  await page.goBack();
++  await expect(day).toHaveValue("2026-09-14");
++  await expect(page.getByRole("alert")).toBeVisible();
++  await expect(page.locator(".stats-grid")).toHaveCount(0);
++  await expect(page).toHaveURL(/date=2026-09-14&start=2026-09-14T10:00:00Z$/);
++  await page.getByRole("button", { name: "Spróbuj ponownie" }).click();
++  await expect(slider).toHaveValue("48");
++  await expect(page.getByRole("alert")).toHaveCount(0);
++});
++
++test("unusable link parameters fall back to the existing selection", async ({ page }) => {
++  const day = page.getByLabel("Dzień danych");
++  const slider = page.getByRole("slider", { name: "Wybierz kwadrans" });
++  for (const query of [
++    "date=2026-09-14",
++    "date=2026-09-14&start=invalid",
++    "date=2026-09-14&start=2026-09-14T22:00:00Z",
++  ]) {
++    await page.goto("/?" + query);
++    await expect(day).toHaveValue("2026-09-14");
++    await expect(slider).toHaveValue("95");
++  }
++  await page.goto("/?date=2026-02-30&start=2026-10-25T00:15:00Z");
++  await expect(day).toHaveValue("2026-10-25");
++  await expect(slider).toHaveValue("55");
++});
++
+ test("today follows midnight while a selected historical day stays put", async ({ page }) => {
+   await page.clock.setFixedTime(new Date("2026-10-24T21:59:50Z"));
+   await page.goto("/");
+@@ -151,6 +271,11 @@ test("hourly generation keeps its original interval when selecting a quarter", a
+   );
+   await expect(page.locator(".mix-panel")).toContainText("Średnia godzinowa · 12:00–13:00");
+   await expect(page.locator(".stat").first()).toContainText("Średnia godzinowa · 12:00–13:00");
++  await page.reload();
++  await expect(page.locator(".snapshot-heading")).toContainText("12:15–12:30");
++  await expect(page.locator(".interval-label")).toHaveText(
++    "Średnia godzinowa · 12:00–13:00 (UTC+1)",
++  );
+   await page.setViewportSize({ width: 390, height: 844 });
+   expect(
+     await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),

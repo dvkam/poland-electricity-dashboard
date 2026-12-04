@@ -1,0 +1,861 @@
+Repository gate: pass
+Built bundle size (root JS + CSS, uncompressed): 381081 bytes
+
+diff --git a/src/App.tsx b/src/App.tsx
+--- a/src/App.tsx
++++ b/src/App.tsx
+@@ -10,6 +10,7 @@ import {
+   CircleHelp,
+   Database,
+   Leaf,
++  Link2,
+   PlugZap,
+   RefreshCw,
+   ShieldCheck,
+@@ -26,6 +27,7 @@ import { Timeline } from "./Timeline";
+ import { PriceChart } from "./PriceChart";
+ import { useDay } from "./useDay";
+ import { useDashboardDay } from "./useDashboardDay";
++import { MIN_DATE, buildReadingHref, findQuarterIndex, isValidDashboardDate } from "./readingLink";
+ import {
+   dateLabel,
+   fullTime,
+@@ -209,25 +211,50 @@ function Guidance({ point }: { point: Point | undefined }) {
+   );
+ }
+ export function App() {
+-  const { date, now, selectDate } = useDashboardDay();
+-  const [selection, setSelection] = useState<{ date: string; index: number } | null>(null);
++  const { date, pathname, requestedStart, now, selectDate, selectQuarter, selectLatest } =
++    useDashboardDay();
++  const [preview, setPreview] = useState<{
++    date: string;
++    requestedStart: string | null;
++    index: number;
++  } | null>(null);
+   const [sourceRequest, setSourceRequest] = useState<EvidenceRequest | null>(null);
+   const { data, error, loading, refresh } = useDay(date);
+   const latest = data ? latestIndex(data.points, now) : null;
+-  const selected = data
+-    ? Math.min(
+-        (selection?.date === date ? selection.index : null) ?? latest ?? 0,
+-        data.points.length - 1,
+-      )
+-    : 0;
++  const requested = data ? findQuarterIndex(data.points, requestedStart) : null;
++  const committedSelected = data ? Math.min(requested ?? latest ?? 0, data.points.length - 1) : 0;
++  const activePreview =
++    preview && preview.date === date && preview.requestedStart === requestedStart
++      ? preview.index
++      : null;
++  const selected = data ? Math.min(activePreview ?? committedSelected, data.points.length - 1) : 0;
+   const point = data?.points[selected];
+   const latestPoint = latest === null ? undefined : data?.points[latest];
+   const status = observationState(latestPoint, date, now);
+-  const selectInterval = useCallback((index: number) => setSelection({ date, index }), [date]);
++  const shareHref = data && point ? buildReadingHref(pathname, data.date, point.start) : null;
++  const previewInterval = useCallback(
++    (index: number) => setPreview({ date, requestedStart, index }),
++    [date, requestedStart],
++  );
++  const selectInterval = useCallback(
++    (index: number) => {
++      setPreview(null);
++      if (!data) return;
++      const target = data.points[index];
++      if (!target || index === committedSelected) return;
++      selectQuarter(data.date, target.start);
++    },
++    [committedSelected, data, selectQuarter],
++  );
+   function changeDate(value: string) {
+-    if (!value || value < "2024-06-14" || value > today()) return;
++    if (!isValidDashboardDate(value)) return;
++    setPreview(null);
+     selectDate(value);
+-    setSelection(null);
++  }
++  function resetToLatest() {
++    setPreview(null);
++    if (latest === null || (committedSelected === latest && requested === null)) return;
++    selectLatest();
+   }
+   function evidence(event: TriggerClick, source: SourceId | null = null) {
+     setSourceRequest({ source, origin: triggerPoint(event) });
+@@ -240,7 +267,11 @@ export function App() {
+       </a>
+       <header className="site-header">
+         <div className="header-inner">
+-          <a className="brand" href="/" aria-label="Prąd Polski — strona główna">
++          <a
++            className="brand"
++            href={import.meta.env.BASE_URL}
++            aria-label="Prąd Polski — strona główna"
++          >
+             <span className="brand-mark">
+               <Zap size={25} strokeWidth={2.5} />
+             </span>
+@@ -279,7 +310,7 @@ export function App() {
+               <button
+                 type="button"
+                 className="icon-button"
+-                disabled={date <= "2024-06-14"}
++                disabled={date <= MIN_DATE}
+                 onClick={() => changeDate(shiftDate(date, -1))}
+                 aria-label="Poprzedni dzień"
+               >
+@@ -292,7 +323,7 @@ export function App() {
+               <input
+                 id="selected-date"
+                 type="date"
+-                min="2024-06-14"
++                min={MIN_DATE}
+                 max={today()}
+                 value={date}
+                 onChange={(event) => changeDate(event.target.value)}
+@@ -312,7 +343,6 @@ export function App() {
+               className="today-button"
+               onClick={() => {
+                 changeDate(today());
+-                setSelection(null);
+               }}
+             >
+               Dzisiaj
+@@ -372,14 +402,22 @@ export function App() {
+                 WYBRANY ODCZYT <b>{point ? intervalLabel(point) : "—"}</b>
+                 <span className="snapshot-date">{dateLabel(date)}</span>
+               </span>
+-              <button
+-                type="button"
+-                className="text-link"
+-                disabled={latest === null}
+-                onClick={() => setSelection(null)}
+-              >
+-                Ostatni pomiar <ArrowRight size={14} />
+-              </button>
++              <div className="snapshot-actions">
++                {shareHref && (
++                  <a className="text-link" href={shareHref}>
++                    <Link2 size={14} aria-hidden />
++                    Udostępnij odczyt
++                  </a>
++                )}
++                <button
++                  type="button"
++                  className="text-link"
++                  disabled={latest === null}
++                  onClick={resetToLatest}
++                >
++                  Ostatni pomiar <ArrowRight size={14} />
++                </button>
++              </div>
+             </div>
+             <div className="stats-grid">
+               <Stat
+@@ -434,7 +472,12 @@ export function App() {
+               />
+             </div>
+             <div className="primary-grid">
+-              <Timeline day={data} selected={selected} onSelect={selectInterval} />
++              <Timeline
++                day={data}
++                selected={selected}
++                onSelect={selectInterval}
++                onPreview={previewInterval}
++              />
+               <FlowMap point={point} onEvidence={(event) => evidence(event, "flows")} />
+             </div>
+             <Guidance point={point} />
+@@ -444,6 +487,7 @@ export function App() {
+                 day={data}
+                 selected={selected}
+                 onSelect={selectInterval}
++                onPreview={previewInterval}
+                 onEvidence={(event) => evidence(event, "prices")}
+               />
+               <TariffCard />
+diff --git a/src/PriceChart.tsx b/src/PriceChart.tsx
+--- a/src/PriceChart.tsx
++++ b/src/PriceChart.tsx
+@@ -7,11 +7,13 @@ export function PriceChart({
+   day,
+   selected,
+   onSelect,
++  onPreview,
+   onEvidence,
+ }: {
+   day: Day;
+   selected: number;
+   onSelect: (index: number) => void;
++  onPreview?: (index: number) => void;
+   onEvidence: (event: TriggerClick) => void;
+ }) {
+   const valid = day.points.flatMap((point) => (point.rcePlnMwh === null ? [] : [point.rcePlnMwh]));
+@@ -58,6 +60,12 @@ export function PriceChart({
+         role="img"
+         aria-label="Rynkowa Cena Energii dla wybranego dnia"
+         onPointerMove={(event) => {
++          const box = event.currentTarget.getBoundingClientRect();
++          const x = ((event.clientX - box.left) / box.width) * width;
++          const index = Math.max(0, Math.min(day.points.length - 1, Math.floor((x - 38) / step)));
++          (onPreview ?? onSelect)(index);
++        }}
++        onPointerDown={(event) => {
+           const box = event.currentTarget.getBoundingClientRect();
+           const x = ((event.clientX - box.left) / box.width) * width;
+           onSelect(Math.max(0, Math.min(day.points.length - 1, Math.floor((x - 38) / step))));
+diff --git a/src/Timeline.tsx b/src/Timeline.tsx
+--- a/src/Timeline.tsx
++++ b/src/Timeline.tsx
+@@ -6,8 +6,13 @@ import { useChartWidth } from "./useChartWidth";
+ import { fuels, generationIntervalLabel, numberLabel, timeLabel } from "./data";
+ import type { Day } from "./data";
+ 
+-type Props = { day: Day; selected: number; onSelect: (index: number) => void };
+-export function Timeline({ day, selected, onSelect }: Props) {
++type Props = {
++  day: Day;
++  selected: number;
++  onSelect: (index: number) => void;
++  onPreview?: (index: number) => void;
++};
++export function Timeline({ day, selected, onSelect, onPreview }: Props) {
+   const [view, setView] = useState<"mix" | "demand">("mix");
+   const points = day.points;
+   const chosen = points[selected];
+@@ -80,6 +85,12 @@ export function Timeline({ day, selected, onSelect }: Props) {
+           role="img"
+           aria-label="Wykres produkcji i zapotrzebowania. Wybierz kwadrans suwakiem poniżej."
+           onPointerMove={(event) => {
++            const bounds = event.currentTarget.getBoundingClientRect();
++            const x = ((event.clientX - bounds.left) / bounds.width) * width;
++            const index = Math.min(points.length - 1, Math.max(0, Math.floor((x - left) / step)));
++            (onPreview ?? onSelect)(index);
++          }}
++          onPointerDown={(event) => {
+             const bounds = event.currentTarget.getBoundingClientRect();
+             const x = ((event.clientX - bounds.left) / bounds.width) * width;
+             onSelect(Math.min(points.length - 1, Math.max(0, Math.floor((x - left) / step))));
+diff --git a/src/readingLink.test.ts b/src/readingLink.test.ts
+new file mode 100644
+--- /dev/null
++++ b/src/readingLink.test.ts
+@@ -0,0 +1,86 @@
++import { describe, expect, it } from "vitest";
++import { fixtureDay } from "../tests/fixtures";
++import {
++  buildReadingHref,
++  canonicalUtcIso,
++  findQuarterIndex,
++  isValidCalendarDate,
++  isValidDashboardDate,
++  parseReadingLink,
++  parseUtcIso,
++} from "./readingLink";
++
++describe("reading links", () => {
++  const now = Date.parse("2026-10-25T12:00:00Z");
++
++  it("validates calendar and dashboard dates", () => {
++    expect(isValidCalendarDate("2024-02-29")).toBe(true);
++    expect(isValidCalendarDate("2025-02-29")).toBe(false);
++    expect(isValidCalendarDate("2026-02-30")).toBe(false);
++    expect(isValidCalendarDate("2026-13-01")).toBe(false);
++    expect(isValidCalendarDate("2026-1-5")).toBe(false);
++
++    expect(isValidDashboardDate("2024-06-14", now)).toBe(true);
++    expect(isValidDashboardDate("2026-10-25", now)).toBe(true);
++    expect(isValidDashboardDate("2024-06-13", now)).toBe(false);
++    expect(isValidDashboardDate("2026-10-26", now)).toBe(false);
++    expect(isValidDashboardDate("2026-02-30", now)).toBe(false);
++    expect(isValidDashboardDate(null, now)).toBe(false);
++  });
++
++  it("parses strict ISO UTC timestamps and rejects malformed or local-offset values", () => {
++    expect(parseUtcIso("2026-10-25T00:15:00Z")).toBe(Date.parse("2026-10-25T00:15:00Z"));
++    expect(parseUtcIso("2026-10-25T00:15:00.000Z")).toBe(Date.parse("2026-10-25T00:15:00Z"));
++    expect(parseUtcIso("2026-10-25T00:15:00+00:00")).toBe(Date.parse("2026-10-25T00:15:00Z"));
++    expect(parseUtcIso("2026-10-25T02:15:00+02:00")).toBeNull();
++    expect(parseUtcIso("2026-02-30T00:15:00Z")).toBeNull();
++    expect(parseUtcIso("2026-10-25")).toBeNull();
++    expect(parseUtcIso("not-a-timestamp")).toBeNull();
++  });
++
++  it("distinguishes repeated autumn hour instants and rejects out-of-day starts", () => {
++    const autumn = fixtureDay("2026-10-25");
++    expect(findQuarterIndex(autumn.points, "2026-10-25T00:15:00Z")).toBe(9);
++    expect(findQuarterIndex(autumn.points, "2026-10-25T01:15:00Z")).toBe(13);
++    expect(findQuarterIndex(autumn.points, "2026-10-25T00:10:00Z")).toBeNull();
++    expect(findQuarterIndex(autumn.points, "2026-10-24T12:00:00Z")).toBeNull();
++    expect(findQuarterIndex(autumn.points, "2026-10-25T23:00:00Z")).toBeNull();
++    expect(findQuarterIndex(autumn.points, null)).toBeNull();
++  });
++
++  it("parses incoming reading links with fallbacks for invalid dates and starts", () => {
++    expect(parseReadingLink("", now)).toEqual({ day: { kind: "today" }, start: null });
++    expect(parseReadingLink("?date=2099-01-01&start=2099-01-01T10:00:00Z", now)).toEqual({
++      day: { kind: "today" },
++      start: null,
++    });
++    expect(parseReadingLink("?date=2026-02-30", now)).toEqual({
++      day: { kind: "today" },
++      start: null,
++    });
++    expect(parseReadingLink("?date=2026-09-14", now)).toEqual({
++      day: { kind: "history", date: "2026-09-14" },
++      start: null,
++    });
++    expect(parseReadingLink("?date=2026-09-14&start=invalid", now)).toEqual({
++      day: { kind: "history", date: "2026-09-14" },
++      start: null,
++    });
++    expect(parseReadingLink("?date=2026-10-25&start=2026-10-25T01:15:00Z", now)).toEqual({
++      day: { kind: "history", date: "2026-10-25" },
++      start: "2026-10-25T01:15:00Z",
++    });
++  });
++
++  it("builds share links preserving root and deployment prefixes", () => {
++    expect(canonicalUtcIso("2026-10-25T00:15:00.000Z")).toBe("2026-10-25T00:15:00Z");
++    expect(buildReadingHref("/", "2026-10-25", "2026-10-25T00:15:00.000Z")).toBe(
++      "/?date=2026-10-25&start=2026-10-25T00%3A15%3A00Z",
++    );
++    expect(buildReadingHref("/prad/", "2026-10-25", "2026-10-25T01:15:00Z")).toBe(
++      "/prad/?date=2026-10-25&start=2026-10-25T01%3A15%3A00Z",
++    );
++    expect(buildReadingHref("/prad", "2026-09-14", null)).toBe("/prad?date=2026-09-14");
++    expect(buildReadingHref("/prad/", null, null)).toBe("/prad/");
++  });
++});
+diff --git a/src/readingLink.ts b/src/readingLink.ts
+new file mode 100644
+--- /dev/null
++++ b/src/readingLink.ts
+@@ -0,0 +1,96 @@
++import { today } from "./data";
++import type { Point } from "./data";
++
++export const MIN_DATE = "2024-06-14";
++
++export type DaySelection = { kind: "today" } | { kind: "history"; date: string };
++
++export type ReadingSelection = {
++  day: DaySelection;
++  start: string | null;
++};
++
++const DATE_PATTERN = /^(\d{4})-(\d{2})-(\d{2})$/;
++const UTC_ISO_PATTERN =
++  /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.(\d{1,3}))?(?:Z|\+00:00)$/;
++
++export function isValidCalendarDate(value: string): boolean {
++  const match = DATE_PATTERN.exec(value);
++  if (!match) return false;
++  const year = Number(match[1]);
++  const month = Number(match[2]);
++  const day = Number(match[3]);
++  const parsed = new Date(Date.UTC(year, month - 1, day));
++  return (
++    parsed.getUTCFullYear() === year &&
++    parsed.getUTCMonth() === month - 1 &&
++    parsed.getUTCDate() === day
++  );
++}
++
++export function isValidDashboardDate(value: string | null, now = Date.now()): value is string {
++  return value !== null && isValidCalendarDate(value) && value >= MIN_DATE && value <= today(now);
++}
++
++export function parseUtcIso(value: string | null): number | null {
++  if (!value) return null;
++  const match = UTC_ISO_PATTERN.exec(value);
++  if (!match) return null;
++  const year = Number(match[1]);
++  const month = Number(match[2]);
++  const day = Number(match[3]);
++  const hour = Number(match[4]);
++  const minute = Number(match[5]);
++  const second = Number(match[6]);
++  const ms = match[7] ? Number(match[7].padEnd(3, "0")) : 0;
++  const timestamp = Date.UTC(year, month - 1, day, hour, minute, second, ms);
++  const check = new Date(timestamp);
++  if (
++    check.getUTCFullYear() !== year ||
++    check.getUTCMonth() !== month - 1 ||
++    check.getUTCDate() !== day ||
++    check.getUTCHours() !== hour ||
++    check.getUTCMinutes() !== minute ||
++    check.getUTCSeconds() !== second ||
++    check.getUTCMilliseconds() !== ms
++  ) {
++    return null;
++  }
++  return timestamp;
++}
++
++export function canonicalUtcIso(iso: string): string {
++  const timestamp = Date.parse(iso);
++  if (Number.isNaN(timestamp)) return iso;
++  return new Date(timestamp).toISOString().replace(/\.000Z$/, "Z");
++}
++
++export function parseReadingLink(search: string, now = Date.now()): ReadingSelection {
++  const params = new URLSearchParams(search);
++  const rawDate = params.get("date");
++  if (!isValidDashboardDate(rawDate, now)) {
++    return { day: { kind: "today" }, start: null };
++  }
++  const rawStart = params.get("start");
++  const start = parseUtcIso(rawStart) !== null ? rawStart : null;
++  return { day: { kind: "history", date: rawDate }, start };
++}
++
++export function findQuarterIndex(points: readonly Point[], startIso: string | null): number | null {
++  const target = parseUtcIso(startIso);
++  if (target === null) return null;
++  const index = points.findIndex((point) => Date.parse(point.start) === target);
++  return index === -1 ? null : index;
++}
++
++export function buildReadingHref(
++  pathname: string,
++  date: string | null,
++  start: string | null,
++): string {
++  const params = new URLSearchParams();
++  if (date) params.set("date", date);
++  if (date && start) params.set("start", canonicalUtcIso(start));
++  const query = params.toString();
++  return query ? `${pathname}?${query}` : pathname;
++}
+diff --git a/src/styles.css b/src/styles.css
+--- a/src/styles.css
++++ b/src/styles.css
+@@ -353,12 +353,20 @@ a:focus-visible {
+   display: flex;
+   justify-content: space-between;
+   align-items: center;
++  gap: 8px 16px;
++  flex-wrap: wrap;
+   font-size: 12px;
+   font-weight: 600;
+   letter-spacing: 1px;
+   color: #778595;
+   margin-bottom: 13px;
+ }
++.snapshot-actions {
++  display: flex;
++  align-items: center;
++  gap: 16px;
++  flex-wrap: wrap;
++}
+ .snapshot-heading b {
+   margin-left: 10px;
+   color: #4a5869;
+@@ -1423,7 +1431,10 @@ h2 {
+     flex-basis: 100%;
+     margin: 0;
+   }
+-  .snapshot-heading > .text-link {
++  .snapshot-actions {
++    gap: 12px;
++  }
++  .snapshot-actions .text-link {
+     font-size: 12px;
+     white-space: nowrap;
+   }
+diff --git a/src/useDashboardDay.ts b/src/useDashboardDay.ts
+--- a/src/useDashboardDay.ts
++++ b/src/useDashboardDay.ts
+@@ -1,15 +1,43 @@
+-import { useEffect, useState } from "react";
++import { useCallback, useEffect, useState } from "react";
+ import { today } from "./data";
+-
+-type DaySelection = { kind: "today" } | { kind: "history"; date: string };
++import {
++  buildReadingHref,
++  canonicalUtcIso,
++  isValidDashboardDate,
++  parseReadingLink,
++  parseUtcIso,
++} from "./readingLink";
++import type { DaySelection, ReadingSelection } from "./readingLink";
+ 
+ export function selectedDate(selection: DaySelection, now: number): string {
+   return selection.kind === "today" ? today(now) : selection.date;
+ }
+ 
++function matchesLocation(search: string, nextDate: string | null, nextStart: string | null) {
++  const params = new URLSearchParams(search);
++  const currentDate = params.get("date");
++  const currentStart = params.get("start");
++  if (nextDate === null) return currentDate === null && currentStart === null;
++  if (currentDate !== nextDate) return false;
++  if (nextStart === null) return currentStart === null;
++  const currentMs = parseUtcIso(currentStart);
++  const nextMs = parseUtcIso(nextStart);
++  return currentMs !== null && currentMs === nextMs;
++}
++
++function pushLocation(nextDate: string | null, nextStart: string | null) {
++  if (matchesLocation(window.location.search, nextDate, nextStart)) return;
++  const nextHref = buildReadingHref(window.location.pathname, nextDate, nextStart);
++  window.history.pushState(null, "", nextHref);
++}
++
+ export function useDashboardDay() {
+-  const [selection, setSelection] = useState<DaySelection>({ kind: "today" });
+   const [now, setNow] = useState(Date.now);
++  const [pathname, setPathname] = useState(() => window.location.pathname);
++  const [reading, setReading] = useState<ReadingSelection>(() =>
++    parseReadingLink(window.location.search, now),
++  );
++
+   useEffect(() => {
+     const update = () => setNow(Date.now());
+     const interval = window.setInterval(update, 30_000);
+@@ -19,13 +47,46 @@ export function useDashboardDay() {
+       document.removeEventListener("visibilitychange", update);
+     };
+   }, []);
+-  return {
+-    date: selectedDate(selection, now),
+-    now,
+-    selectDate: (date: string) => {
++
++  useEffect(() => {
++    const handlePopState = () => {
+       const current = Date.now();
+       setNow(current);
+-      setSelection(date === today(current) ? { kind: "today" } : { kind: "history", date });
+-    },
++      setPathname(window.location.pathname);
++      setReading(parseReadingLink(window.location.search, current));
++    };
++    window.addEventListener("popstate", handlePopState);
++    return () => window.removeEventListener("popstate", handlePopState);
++  }, []);
++
++  const selectDate = useCallback((date: string) => {
++    const current = Date.now();
++    if (!isValidDashboardDate(date, current)) return;
++    setNow(current);
++    const nextDay: DaySelection =
++      date === today(current) ? { kind: "today" } : { kind: "history", date };
++    setReading({ day: nextDay, start: null });
++    pushLocation(nextDay.kind === "history" ? nextDay.date : null, null);
++  }, []);
++
++  const selectQuarter = useCallback((date: string, startIso: string) => {
++    const canonical = canonicalUtcIso(startIso);
++    setReading({ day: { kind: "history", date }, start: canonical });
++    pushLocation(date, canonical);
++  }, []);
++
++  const selectLatest = useCallback(() => {
++    setReading({ day: reading.day, start: null });
++    pushLocation(reading.day.kind === "history" ? reading.day.date : null, null);
++  }, [reading.day]);
++
++  return {
++    date: selectedDate(reading.day, now),
++    pathname,
++    requestedStart: reading.start,
++    now,
++    selectDate,
++    selectQuarter,
++    selectLatest,
+   };
+ }
+diff --git a/src/useDay.ts b/src/useDay.ts
+--- a/src/useDay.ts
++++ b/src/useDay.ts
+@@ -17,7 +17,12 @@ export function useDay(date: string) {
+     async function load() {
+       let delay = 300_000;
+       try {
+-        const response = await fetch("/api/v1/day?date=" + encodeURIComponent(date), {
++        const apiUrl = new URL(
++          "api/v1/day",
++          new URL(import.meta.env.BASE_URL, window.location.href),
++        );
++        apiUrl.searchParams.set("date", date);
++        const response = await fetch(apiUrl, {
+           signal: controller.signal,
+         });
+         if (!response.ok)
+diff --git a/tests/reading-link.spec.ts b/tests/reading-link.spec.ts
+new file mode 100644
+--- /dev/null
++++ b/tests/reading-link.spec.ts
+@@ -0,0 +1,269 @@
++import { expect, test } from "@playwright/test";
++import type { Page } from "@playwright/test";
++import { fixtureDay } from "./fixtures";
++
++async function mockApi(page: Page, transform?: (date: string) => ReturnType<typeof fixtureDay>) {
++  await page.clock.install({ time: new Date("2026-10-25T12:00:00Z") });
++  await page.route("**/api/v1/day?*", (route) => {
++    const date = new URL(route.request().url()).searchParams.get("date") ?? "2026-10-25";
++    return route.fulfill({ json: transform ? transform(date) : fixtureDay(date) });
++  });
++}
++
++test("share link opens the same selected quarter in a fresh browser across repeated autumn hours", async ({
++  browser,
++  page,
++}) => {
++  await mockApi(page, (date) => {
++    const day = fixtureDay(date);
++    if (date === "2026-10-25") {
++      day.points[9]!.demandMw = 17_100;
++      day.points[9]!.rcePlnMwh = 111.25;
++      day.points[9]!.netImportMw = 1_230;
++      day.points[13]!.demandMw = 18_400;
++      day.points[13]!.rcePlnMwh = 222.5;
++      day.points[13]!.netImportMw = -940;
++    }
++    return day;
++  });
++
++  await page.goto("/");
++  const slider = page.getByRole("slider", { name: "Wybierz kwadrans" });
++  const shareLink = page.getByRole("link", { name: "Udostępnij odczyt", exact: true });
++
++  for (const scenario of [
++    {
++      index: "9",
++      start: "2026-10-25T00:15:00Z",
++      interval: "02:15–02:30 (UTC+2)",
++      demand: "17,10",
++      price: "111,25",
++      flow: "1,23",
++      direction: "import netto",
++    },
++    {
++      index: "13",
++      start: "2026-10-25T01:15:00Z",
++      interval: "02:15–02:30 (UTC+1)",
++      demand: "18,40",
++      price: "222,50",
++      flow: "0,94",
++      direction: "eksport netto",
++    },
++  ]) {
++    await slider.fill(scenario.index);
++    await expect(shareLink).toBeVisible();
++    const href = await shareLink.getAttribute("href");
++    expect(href).toBe(`/?date=2026-10-25&start=${encodeURIComponent(scenario.start)}`);
++
++    const freshContext = await browser.newContext();
++    const freshPage = await freshContext.newPage();
++    try {
++      await mockApi(freshPage, (date) => {
++        const day = fixtureDay(date);
++        if (date === "2026-10-25") {
++          day.points[9]!.demandMw = 17_100;
++          day.points[9]!.rcePlnMwh = 111.25;
++          day.points[9]!.netImportMw = 1_230;
++          day.points[13]!.demandMw = 18_400;
++          day.points[13]!.rcePlnMwh = 222.5;
++          day.points[13]!.netImportMw = -940;
++        }
++        return day;
++      });
++      await freshPage.goto(href!);
++      await expect(freshPage.locator(".snapshot-heading")).toContainText(scenario.interval);
++      await expect(freshPage.getByRole("slider", { name: "Wybierz kwadrans" })).toHaveValue(
++        scenario.index,
++      );
++      await expect(freshPage.locator(".interval-label")).toContainText(scenario.interval);
++      await expect(freshPage.locator(".stat").first()).toContainText(scenario.demand);
++      await expect(freshPage.locator(".price-selected")).toContainText(scenario.price);
++      await expect(freshPage.locator(".flow-summary")).toContainText(scenario.flow);
++      await expect(freshPage.locator(".flow-summary")).toContainText(scenario.direction);
++      await expect(freshPage.locator(".mix-panel")).toContainText(scenario.interval);
++      await freshPage.getByRole("button", { name: "Dane i metodologia", exact: false }).click();
++      await expect(freshPage.getByRole("dialog")).toContainText(scenario.interval);
++    } finally {
++      await freshContext.close();
++    }
++  }
++});
++
++test("incoming reading link preserves hourly generation source boundaries", async ({ page }) => {
++  await mockApi(page, (date) => {
++    const day = fixtureDay(date);
++    day.points = day.points.map((point, index) => {
++      const first = day.points[Math.floor(index / 4) * 4];
++      const last = day.points[Math.floor(index / 4) * 4 + 3];
++      return { ...point, generationStart: first?.start ?? null, generationEnd: last?.end ?? null };
++    });
++    return day;
++  });
++
++  await page.goto("/?date=2026-10-25&start=2026-10-25T11:15:00Z");
++  await expect(page.locator(".snapshot-heading")).toContainText("12:15–12:30 (UTC+1)");
++  await expect(page.locator(".interval-label")).toHaveText(
++    "Średnia godzinowa · 12:00–13:00 (UTC+1)",
++  );
++  await expect(page.locator(".mix-panel")).toContainText("Średnia godzinowa · 12:00–13:00");
++  await expect(page.locator(".stat").first()).toContainText("Średnia godzinowa · 12:00–13:00");
++});
++
++test("URL tracks explicit selections, Back/Forward restores them, and duplicate/initial states add no history", async ({
++  page,
++}) => {
++  await mockApi(page);
++  await page.goto("/");
++  await expect(page.locator(".stats-grid")).toBeVisible();
++  const initialLength = await page.evaluate(() => window.history.length);
++
++  const slider = page.getByRole("slider", { name: "Wybierz kwadrans" });
++  const initialValue = await slider.inputValue();
++
++  // Re-selecting the same initial quarter does not add history
++  await slider.fill(initialValue);
++  expect(await page.evaluate(() => window.history.length)).toBe(initialLength);
++
++  // Explicit quarter selection pushes URL
++  await slider.fill("9");
++  await expect(page).toHaveURL(/\/\?date=2026-10-25&start=2026-10-25T00%3A15%3A00Z$/);
++  expect(await page.evaluate(() => window.history.length)).toBe(initialLength + 1);
++
++  // Selecting the same quarter again adds no history entry
++  await slider.fill("9");
++  expect(await page.evaluate(() => window.history.length)).toBe(initialLength + 1);
++
++  // Select second repeated hour
++  await slider.fill("13");
++  await expect(page).toHaveURL(/\/\?date=2026-10-25&start=2026-10-25T01%3A15%3A00Z$/);
++  expect(await page.evaluate(() => window.history.length)).toBe(initialLength + 2);
++
++  // Switch date and select a quarter there
++  await page.getByLabel("Dzień danych").fill("2026-09-14");
++  await expect(page).toHaveURL(/\/\?date=2026-09-14$/);
++  await expect(slider).toHaveAttribute("max", "95");
++  await slider.fill("48");
++  await expect(page).toHaveURL(/\/\?date=2026-09-14&start=2026-09-14T10%3A00%3A00Z$/);
++  await expect(page.locator(".snapshot-heading")).toContainText("12:00–12:15 (UTC+2)");
++
++  // Browser Back restores previous selections in order
++  await page.goBack();
++  await expect(page.getByLabel("Dzień danych")).toHaveValue("2026-09-14");
++  await expect(slider).toHaveValue("95");
++
++  await page.goBack();
++  await expect(page.getByLabel("Dzień danych")).toHaveValue("2026-10-25");
++  await expect(page.locator(".snapshot-heading")).toContainText("02:15–02:30 (UTC+1)");
++
++  await page.goBack();
++  await expect(page.locator(".snapshot-heading")).toContainText("02:15–02:30 (UTC+2)");
++
++  await page.goBack();
++  await expect(page).toHaveURL(/\/$/);
++  await expect(slider).toHaveValue(initialValue);
++
++  // Browser Forward restores selections again
++  await page.goForward();
++  await expect(page.locator(".snapshot-heading")).toContainText("02:15–02:30 (UTC+2)");
++
++  await page.goForward();
++  await expect(page.locator(".snapshot-heading")).toContainText("02:15–02:30 (UTC+1)");
++});
++
++test("invalid starts fall back to the day's default and invalid dates use initial-day behavior", async ({
++  page,
++}) => {
++  await mockApi(page);
++
++  for (const query of [
++    "?date=2026-09-14",
++    "?date=2026-09-14&start=not-a-timestamp",
++    "?date=2026-09-14&start=2026-10-25T00:15:00Z",
++  ]) {
++    await page.goto("/" + query);
++    await expect(page.getByLabel("Dzień danych")).toHaveValue("2026-09-14");
++    await expect(page.getByRole("slider", { name: "Wybierz kwadrans" })).toHaveValue("95");
++  }
++
++  for (const query of [
++    "?date=2026-02-30&start=2026-02-30T10:00:00Z",
++    "?date=2099-01-01&start=2099-01-01T10:00:00Z",
++    "?date=invalid",
++  ]) {
++    await page.goto("/" + query);
++    await expect(page.getByLabel("Dzień danych")).toHaveValue("2026-10-25");
++    await expect(page.locator(".stats-grid")).toBeVisible();
++  }
++});
++
++test("failed linked day keeps intended date and quarter for retry without showing old day measurements", async ({
++  page,
++}) => {
++  let failHistory = true;
++  await page.clock.install({ time: new Date("2026-10-25T12:00:00Z") });
++  await page.route("**/api/v1/day?*", (route) => {
++    const date = new URL(route.request().url()).searchParams.get("date") ?? "2026-10-25";
++    if (date === "2026-09-14" && failHistory) {
++      return route.fulfill({
++        status: 503,
++        contentType: "application/json",
++        body: '{"error":"unavailable"}',
++      });
++    }
++    return route.fulfill({ json: fixtureDay(date) });
++  });
++
++  // Fresh open of failing linked day
++  await page.goto("/?date=2026-09-14&start=2026-09-14T10:00:00Z");
++  await expect(page.getByRole("alert")).toBeVisible();
++  await expect(page.locator(".stats-grid")).toHaveCount(0);
++  await expect(page.getByLabel("Dzień danych")).toHaveValue("2026-09-14");
++
++  failHistory = false;
++  await page.getByRole("button", { name: "Spróbuj ponownie" }).click();
++  await expect(page.locator(".snapshot-heading")).toContainText("12:00–12:15 (UTC+2)");
++  await expect(page.getByRole("slider", { name: "Wybierz kwadrans" })).toHaveValue("48");
++
++  // Navigating back to loaded day and forward to failing day never shows old day measurements
++  await page.getByLabel("Dzień danych").fill("2026-10-25");
++  await expect(page.locator(".stats-grid")).toBeVisible();
++  failHistory = true;
++  await page.goBack();
++  await expect(page.getByRole("alert")).toBeVisible();
++  await expect(page.locator(".stats-grid")).toHaveCount(0);
++  await expect(page.getByLabel("Dzień danych")).toHaveValue("2026-09-14");
++
++  failHistory = false;
++  await page.getByRole("button", { name: "Spróbuj ponownie" }).click();
++  await expect(page.locator(".snapshot-heading")).toContainText("12:00–12:15 (UTC+2)");
++  await expect(page.getByRole("slider", { name: "Wybierz kwadrans" })).toHaveValue("48");
++});
++
++test("share links and URL tracking work beneath a deployment prefix", async ({ browser, page }) => {
++  await mockApi(page);
++  await page.goto("/prad-polski/?date=2026-10-25&start=2026-10-25T00:15:00Z");
++  await expect(page.locator(".snapshot-heading")).toContainText("02:15–02:30 (UTC+2)");
++
++  const shareLink = page.getByRole("link", { name: "Udostępnij odczyt", exact: true });
++  await expect(shareLink).toHaveAttribute(
++    "href",
++    "/prad-polski/?date=2026-10-25&start=2026-10-25T00%3A15%3A00Z",
++  );
++
++  await page.getByRole("slider", { name: "Wybierz kwadrans" }).fill("13");
++  await expect(page).toHaveURL(/\/prad-polski\/\?date=2026-10-25&start=2026-10-25T01%3A15%3A00Z$/);
++  const href = await shareLink.getAttribute("href");
++  expect(href).toBe("/prad-polski/?date=2026-10-25&start=2026-10-25T01%3A15%3A00Z");
++
++  const freshContext = await browser.newContext();
++  const freshPage = await freshContext.newPage();
++  try {
++    await mockApi(freshPage);
++    await freshPage.goto(href!);
++    await expect(freshPage.locator(".snapshot-heading")).toContainText("02:15–02:30 (UTC+1)");
++    await expect(freshPage.getByRole("slider", { name: "Wybierz kwadrans" })).toHaveValue("13");
++  } finally {
++    await freshContext.close();
++  }
++});
