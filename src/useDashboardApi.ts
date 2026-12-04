@@ -9,7 +9,13 @@ export function useDashboardApi(dispatch: Dispatch, state: DashboardState) {
     const changed = state !== current.current.state;
     current.current = { dispatch, state };
     if (changed) {
-      for (const listener of listeners.current) listener(structuredClone(state));
+      for (const listener of listeners.current) {
+        try {
+          listener(structuredClone(state));
+        } catch (error) {
+          console.error("Dashboard subscriber failed", error);
+        }
+      }
     }
   }, [dispatch, state]);
   useLayoutEffect(() => {

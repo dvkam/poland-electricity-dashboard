@@ -279,3 +279,35 @@ test("all interactive elements declare a supported command and the API is observ
     update: "dynamic",
   });
 });
+
+test("a throwing subscriber does not interrupt other subscribers or the dashboard", async ({
+  page,
+}) => {
+  const logged = page.waitForEvent("console", {
+    predicate: (message) =>
+      message.type() === "error" && message.text().includes("Dashboard subscriber failed"),
+  });
+  const notified = await page.evaluate(async () => {
+    const api = window.dashboard;
+    const stop = api.subscribe(() => {
+      throw new Error("fixture subscriber error");
+    });
+    try {
+      return await new Promise<string | null>((resolve) => {
+        const unsubscribe = api.subscribe((snapshot) => {
+          unsubscribe();
+          resolve(snapshot.tariff);
+        });
+        api.dispatch({ type: "tariff.select", tariff: "dynamic" });
+      });
+    } finally {
+      stop();
+    }
+  });
+  expect((await logged).text()).toContain("fixture subscriber error");
+  expect(notified).toBe("dynamic");
+  await expect(page.getByRole("button", { name: "Dynamiczna" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+});
