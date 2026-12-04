@@ -265,9 +265,12 @@ let day_response date resources =
   let power = match payload "generation" with `Null -> `Null | p -> Normalize.public_power_v2 ~date p in
   let points = Normalize.day ~date ~power ~flows:(payload "flows")
     ~prices:(payload "prices") ~guidance:(payload "guidance") in
+  let generated_at = match List.filter_map (fun resource -> resource.fetched_at) resources with
+    | [] -> Unix.gettimeofday ()
+    | time :: times -> List.fold_left max time times in
   `Assoc [
     "schemaVersion", `Int 1; "date", `String date; "timezone", `String "Europe/Warsaw";
-    "generatedAt", `String (Time.iso (Unix.gettimeofday ()));
+    "generatedAt", `String (Time.iso generated_at);
     "sources", `List (List.map source_json resources);
     "points", `List points
   ]

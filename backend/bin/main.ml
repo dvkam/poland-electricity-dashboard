@@ -24,7 +24,7 @@ let callback _ request _body =
         json ~status:`Bad_request (`Assoc ["error", `String "Wybierz datę od 2024-06-14 do dzisiaj."])
       else
         Lwt.catch
-          (fun () -> Grid.Store.load_day date >>= json_string)
+          (fun () -> Grid.Store.load_day date >>= Grid.Day_response.respond request)
           (fun error ->
             prerr_endline (Printexc.to_string error);
             json ~status:`Service_unavailable (`Assoc ["error", `String "Dane są chwilowo niedostępne. Spróbuj ponownie."]))
