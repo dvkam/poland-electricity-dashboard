@@ -1,4 +1,4 @@
-import { useCallback, useLayoutEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import {
   Activity,
   ArrowDownToLine,
@@ -25,7 +25,12 @@ import { FlowMap } from "./FlowMap";
 import { Timeline } from "./Timeline";
 import { PriceChart } from "./PriceChart";
 import { useDay } from "./useDay";
-import { useDashboardDay } from "./useDashboardDay";
+import {
+  firstDashboardDate,
+  isDashboardDate,
+  readingUrl,
+  useDashboardDay,
+} from "./useDashboardDay";
 import {
   dateLabel,
   fullTime,
@@ -209,25 +214,26 @@ function Guidance({ point }: { point: Point | undefined }) {
   );
 }
 export function App() {
-  const { date, now, selectDate } = useDashboardDay();
-  const [selection, setSelection] = useState<{ date: string; index: number } | null>(null);
+  const { date, now, start, navigate } = useDashboardDay();
   const [sourceRequest, setSourceRequest] = useState<EvidenceRequest | null>(null);
   const { data, error, loading, refresh } = useDay(date);
   const latest = data ? latestIndex(data.points, now) : null;
-  const selected = data
-    ? Math.min(
-        (selection?.date === date ? selection.index : null) ?? latest ?? 0,
-        data.points.length - 1,
-      )
-    : 0;
+  const linked =
+    start === null ? -1 : (data?.points.findIndex((p) => Date.parse(p.start) === start) ?? -1);
+  const selected = linked >= 0 ? linked : (latest ?? 0);
   const point = data?.points[selected];
   const latestPoint = latest === null ? undefined : data?.points[latest];
   const status = observationState(latestPoint, date, now);
-  const selectInterval = useCallback((index: number) => setSelection({ date, index }), [date]);
+  function selectInterval(index: number) {
+    const chosen = data?.points[index];
+    if (!chosen) return;
+    const quarter = Date.parse(chosen.start);
+    if (quarter !== start) navigate(date, quarter, index === selected);
+  }
   function changeDate(value: string) {
-    if (!value || value < "2024-06-14" || value > today()) return;
-    selectDate(value);
-    setSelection(null);
+    if (isDashboardDate(value, Date.now()) && (value !== date || start !== null)) {
+      navigate(value, null);
+    }
   }
   function evidence(event: TriggerClick, source: SourceId | null = null) {
     setSourceRequest({ source, origin: triggerPoint(event) });
@@ -279,7 +285,7 @@ export function App() {
               <button
                 type="button"
                 className="icon-button"
-                disabled={date <= "2024-06-14"}
+                disabled={date <= firstDashboardDate}
                 onClick={() => changeDate(shiftDate(date, -1))}
                 aria-label="Poprzedni dzień"
               >
@@ -292,7 +298,7 @@ export function App() {
               <input
                 id="selected-date"
                 type="date"
-                min="2024-06-14"
+                min={firstDashboardDate}
                 max={today()}
                 value={date}
                 onChange={(event) => changeDate(event.target.value)}
@@ -307,14 +313,7 @@ export function App() {
                 <ChevronRight size={18} />
               </button>
             </div>
-            <button
-              type="button"
-              className="today-button"
-              onClick={() => {
-                changeDate(today());
-                setSelection(null);
-              }}
-            >
+            <button type="button" className="today-button" onClick={() => navigate(null, null)}>
               Dzisiaj
             </button>
           </div>
@@ -372,14 +371,23 @@ export function App() {
                 WYBRANY ODCZYT <b>{point ? intervalLabel(point) : "—"}</b>
                 <span className="snapshot-date">{dateLabel(date)}</span>
               </span>
-              <button
-                type="button"
-                className="text-link"
-                disabled={latest === null}
-                onClick={() => setSelection(null)}
-              >
-                Ostatni pomiar <ArrowRight size={14} />
-              </button>
+              <div className="snapshot-actions">
+                {point && (
+                  <a className="text-link" href={readingUrl(date, Date.parse(point.start)).href}>
+                    Udostępnij odczyt
+                  </a>
+                )}
+                <button
+                  type="button"
+                  className="text-link"
+                  disabled={latest === null}
+                  onClick={() => {
+                    if (start !== null) navigate(date, null, latest === selected);
+                  }}
+                >
+                  Ostatni pomiar <ArrowRight size={14} />
+                </button>
+              </div>
             </div>
             <div className="stats-grid">
               <Stat
