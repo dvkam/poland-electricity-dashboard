@@ -1,4 +1,5 @@
 import type { TriggerClick } from "./triggerMotion";
+import type { PointerEvent } from "react";
 import { ArrowUpRight } from "lucide-react";
 import { useChartWidth } from "./useChartWidth";
 import { numberLabel, timeLabel } from "./data";
@@ -7,11 +8,13 @@ export function PriceChart({
   day,
   selected,
   onSelect,
+  onPreview,
   onEvidence,
 }: {
   day: Day;
   selected: number;
   onSelect: (index: number) => void;
+  onPreview: (index: number | null) => void;
   onEvidence: (event: TriggerClick) => void;
 }) {
   const valid = day.points.flatMap((point) => (point.rcePlnMwh === null ? [] : [point.rcePlnMwh]));
@@ -22,6 +25,11 @@ export function PriceChart({
   const y = (value: number) => 135 - ((value - low) / (high - low)) * 112;
   const { ref, width } = useChartWidth<SVGSVGElement>(810);
   const step = (width - 50) / day.points.length;
+  function indexAtPointer(event: PointerEvent<SVGSVGElement>) {
+    const box = event.currentTarget.getBoundingClientRect();
+    const x = ((event.clientX - box.left) / box.width) * width;
+    return Math.max(0, Math.min(day.points.length - 1, Math.floor((x - 38) / step)));
+  }
   return (
     <section className="panel price-panel" aria-labelledby="price-heading">
       <div className="panel-heading">
@@ -57,10 +65,10 @@ export function PriceChart({
         viewBox={`0 0 ${width} 169`}
         role="img"
         aria-label="Rynkowa Cena Energii dla wybranego dnia"
-        onPointerMove={(event) => {
-          const box = event.currentTarget.getBoundingClientRect();
-          const x = ((event.clientX - box.left) / box.width) * width;
-          onSelect(Math.max(0, Math.min(day.points.length - 1, Math.floor((x - 38) / step))));
+        onPointerMove={(event) => onPreview(indexAtPointer(event))}
+        onPointerLeave={() => onPreview(null)}
+        onPointerUp={(event) => {
+          if (event.button === 0) onSelect(indexAtPointer(event));
         }}
       >
         <line x1="38" x2={width - 12} y1={y(0)} y2={y(0)} stroke="#dce2e8" />
