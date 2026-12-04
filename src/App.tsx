@@ -20,9 +20,9 @@ import type { TriggerClick } from "./triggerMotion";
 import { downloadCsv } from "./exportDay";
 import { Evidence } from "./Evidence";
 import { CommandLink } from "./CommandLink";
-import { commandSchema, initialView, navigation, reduceView } from "./commands";
+import { commandSchema, disclosureIds, initialView, navigation, reduceView } from "./commands";
 import type { CommandResult, Dispatch, ViewState } from "./commands";
-import { DailySummary } from "./DailySummary";
+import { DailySummary, summarize } from "./DailySummary";
 import { FlowMap } from "./FlowMap";
 import { Timeline } from "./Timeline";
 import { PriceChart } from "./PriceChart";
@@ -227,10 +227,30 @@ export function App() {
   const [selection, setSelection] = useState<{ date: string; index: number } | null>(null);
   const [presentation, setPresentation] = useState({ date, ui: initialView });
   const { ui } = presentation;
+  const { data, error, loading, refresh } = useDay(date);
+  const summary = useMemo(() => (data ? summarize(data.points, now) : null), [data, now]);
+  const availableDisclosures = useMemo(
+    () => ({
+      borders: summary !== null,
+      coverage: summary !== null,
+      solar: (summary?.peaks.length ?? 0) > 1,
+      renewables: (summary?.contributors.length ?? 0) > 1,
+      prices: (summary?.minima.length ?? 0) > 1,
+    }),
+    [summary],
+  );
   if (presentation.date !== date) {
     setPresentation({ date, ui: { ...initialView, evidence: ui.evidence } });
+  } else {
+    const unavailable = disclosureIds.filter(
+      (id) => ui.disclosures[id] && !availableDisclosures[id],
+    );
+    if (unavailable.length) {
+      const disclosures = { ...ui.disclosures };
+      for (const id of unavailable) disclosures[id] = false;
+      setPresentation({ date, ui: { ...ui, disclosures } });
+    }
   }
-  const { data, error, loading, refresh } = useDay(date);
   const latest = data ? latestIndex(data.points, now) : null;
   const selected = data
     ? Math.min(
@@ -304,7 +324,14 @@ export function App() {
           window.open(href, "_blank", "noreferrer");
           break;
         }
-        default:
+        case "disclosure.set":
+        case "timeline.view":
+        case "tariff.select":
+        case "evidence.open":
+        case "evidence.close":
+          if (action.type === "disclosure.set" && !availableDisclosures[action.id]) {
+            return { ok: false, error: "Disclosure is not available" };
+          }
           setPresentation((state) => ({
             ...state,
             ui: reduceView(state.ui, action, options?.origin ?? null),
@@ -312,7 +339,7 @@ export function App() {
       }
       return { ok: true };
     },
-    [data, date, error, getPendingDate, latest, loading, refresh, selectDate],
+    [availableDisclosures, data, date, error, getPendingDate, latest, loading, refresh, selectDate],
   );
   const followingLatest = selection?.date !== date;
   const snapshot = useMemo(
@@ -581,7 +608,15 @@ export function App() {
               <FlowMap point={point} ui={ui} dispatch={dispatch} />
             </div>
             <Guidance point={point} dispatch={dispatch} />
-            <DailySummary key={data.date} day={data} now={now} ui={ui} dispatch={dispatch} />
+            {summary && (
+              <DailySummary
+                key={data.date}
+                day={data}
+                summary={summary}
+                ui={ui}
+                dispatch={dispatch}
+              />
+            )}
             <div className="secondary-grid">
               <PriceChart day={data} selected={selected} dispatch={dispatch} />
               <TariffCard tariff={ui.tariff} origin={ui.origins.tariff} dispatch={dispatch} />

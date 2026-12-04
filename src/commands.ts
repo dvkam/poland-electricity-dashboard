@@ -32,6 +32,7 @@ export const commandSchema = z.discriminatedUnion("type", [
 
 export type Command = z.infer<typeof commandSchema>;
 export type DisclosureId = z.infer<typeof disclosures>;
+export const disclosureIds = disclosures.options;
 export const commands = Object.freeze(commandSchema.options.map((entry) => entry.shape.type.value));
 export const navigation = {
   home: "/",

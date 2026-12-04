@@ -64,7 +64,7 @@ function guidanceInterval(point: Point): Interval {
   return { start: new Date(hour).toISOString(), end: new Date(hour + 3_600_000).toISOString() };
 }
 
-function summarize(points: readonly Point[], now: number) {
+export function summarize(points: readonly Point[], now: number) {
   const complete = (p: Point) => completedGeneration(p, now);
   const solar = (p: Point) => complete(p) && p.generation.solar !== null;
   const eligible = (p: Point) => complete(p) && renewableEnergyWeight(p) > 0;
@@ -148,16 +148,15 @@ function IntervalLinks({
 
 export const DailySummary = memo(function DailySummary({
   day,
-  now,
+  summary,
   ui,
   dispatch,
 }: {
   day: Day;
-  now: number;
+  summary: ReturnType<typeof summarize>;
   ui: ViewState;
   dispatch: Dispatch;
 }) {
-  const summary = summarize(day.points, now);
   const time = (count: number) => coveredTime(count, day.points.length);
   return (
     <section className="stories-section" aria-labelledby="stories-heading">

@@ -158,6 +158,33 @@ test("keyboard, chart pointers and summary links share the selected quarter", as
   expect((await state(page)).followingLatest).toBe(true);
 });
 
+test("a disclosure is unavailable when there is no list to expand", async ({ page }) => {
+  const details = page.locator(".summary-intervals").filter({ hasText: "Przedziały z minimum" });
+  await drive(page, { type: "disclosure.set", id: "prices", open: true });
+  await expect(details).toHaveAttribute("open", "");
+  await page.route("**/api/v1/day?*", (route) => route.fulfill({ json: fixtureDay() }), {
+    times: 1,
+  });
+  await drive(page, { type: "day.refresh" });
+  await expect(details).toHaveCount(0);
+  expect((await state(page)).disclosures.prices).toBe(false);
+  expect(
+    await page.evaluate(() =>
+      [true, false].map((open) =>
+        window.dashboard.dispatch({ type: "disclosure.set", id: "prices", open }),
+      ),
+    ),
+  ).toEqual([
+    { ok: false, error: "Disclosure is not available" },
+    { ok: false, error: "Disclosure is not available" },
+  ]);
+
+  await drive(page, { type: "day.refresh" });
+  await expect(details).toBeVisible();
+  await expect(details).not.toHaveAttribute("open", "");
+  expect((await state(page)).disclosures.prices).toBe(false);
+});
+
 test("chart mode, tariffs, and panel disclosures have click and command parity", async ({
   page,
 }) => {
