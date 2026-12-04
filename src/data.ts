@@ -1,7 +1,7 @@
-import { z } from "zod";
+import { z } from "zod/mini";
 
-const nullableNumber = z.number().finite().nullable();
-const timestamp = z.string().datetime({ offset: true });
+const nullableNumber = z.nullable(z.number());
+const timestamp = z.iso.datetime({ offset: true });
 export const fuels = [
   { key: "coal", label: "Węgiel kamienny", short: "Węgiel", color: "#465264" },
   { key: "lignite", label: "Węgiel brunatny", short: "Brunatny", color: "#8a98a8" },
@@ -18,20 +18,20 @@ export const borderCodes = ["DE", "CZ", "SK", "UA", "LT", "SE"] as const;
 export const sourceSchema = z.object({
   id: z.enum(["generation", "flows", "prices", "guidance"]),
   name: z.string(),
-  url: z.string().url(),
-  endpoint: z.string().url(),
+  url: z.url(),
+  endpoint: z.url(),
   note: z.string(),
-  fetchedAt: timestamp.nullable(),
-  providerGeneratedAt: timestamp.nullable().optional(),
+  fetchedAt: z.nullable(timestamp),
+  providerGeneratedAt: z.optional(z.nullable(timestamp)),
   cached: z.boolean(),
-  revalidating: z.boolean().optional(),
-  error: z.string().nullable(),
+  revalidating: z.optional(z.boolean()),
+  error: z.nullable(z.string()),
 });
 export const pointSchema = z.object({
   start: timestamp,
   end: timestamp,
-  generationStart: timestamp.nullable(),
-  generationEnd: timestamp.nullable(),
+  generationStart: z.nullable(timestamp),
+  generationEnd: z.nullable(timestamp),
   generation: z.object({
     coal: nullableNumber,
     lignite: nullableNumber,
@@ -55,18 +55,18 @@ export const pointSchema = z.object({
       to: z.string(),
       mw: nullableNumber,
       signedImportMw: nullableNumber,
-      importMw: nullableNumber.optional(),
-      exportMw: nullableNumber.optional(),
-      importPublishedAt: timestamp.nullable().optional(),
-      exportPublishedAt: timestamp.nullable().optional(),
+      importMw: z.optional(nullableNumber),
+      exportMw: z.optional(nullableNumber),
+      importPublishedAt: z.optional(z.nullable(timestamp)),
+      exportPublishedAt: z.optional(z.nullable(timestamp)),
       kind: z.literal("physical"),
-      publishedAt: timestamp.nullable(),
+      publishedAt: z.nullable(timestamp),
     }),
   ),
   rcePlnMwh: nullableNumber,
-  pricePublishedAt: timestamp.nullable(),
-  guidance: z.number().int().min(0).max(3).nullable(),
-  guidancePublishedAt: timestamp.nullable(),
+  pricePublishedAt: z.nullable(timestamp),
+  guidance: z.nullable(z.int().check(z.gte(0), z.lte(3))),
+  guidancePublishedAt: z.nullable(timestamp),
 });
 const quarterMs = 15 * 60_000;
 export const daySchema = z
@@ -76,32 +76,34 @@ export const daySchema = z
     timezone: z.literal("Europe/Warsaw"),
     generatedAt: timestamp,
     sources: z.array(sourceSchema),
-    points: z.array(pointSchema).min(92).max(100),
+    points: z.array(pointSchema).check(z.minLength(92), z.maxLength(100)),
   })
-  .refine(({ sources }) => new Set(sources.map(({ id }) => id)).size === sources.length, {
-    path: ["sources"],
-    message: "Source IDs must be unique",
-  })
-  .refine(
-    ({ date, points }) => {
-      const first = points[0];
-      if (!first) return false;
-      const start = Date.parse(first.start);
-      const end = start + points.length * quarterMs;
-      return (
-        start % quarterMs === 0 &&
-        today(start) === date &&
-        today(start - 1) !== date &&
-        today(end - 1) === date &&
-        today(end) !== date &&
-        points.every(
-          (point, index) =>
-            Date.parse(point.start) === start + index * quarterMs &&
-            Date.parse(point.end) === start + (index + 1) * quarterMs,
-        )
-      );
-    },
-    { path: ["points"], message: "Quarters must cover the Warsaw day in chronological order" },
+  .check(
+    z.refine(({ sources }) => new Set(sources.map(({ id }) => id)).size === sources.length, {
+      path: ["sources"],
+      message: "Source IDs must be unique",
+    }),
+    z.refine(
+      ({ date, points }) => {
+        const first = points[0];
+        if (!first) return false;
+        const start = Date.parse(first.start);
+        const end = start + points.length * quarterMs;
+        return (
+          start % quarterMs === 0 &&
+          today(start) === date &&
+          today(start - 1) !== date &&
+          today(end - 1) === date &&
+          today(end) !== date &&
+          points.every(
+            (point, index) =>
+              Date.parse(point.start) === start + index * quarterMs &&
+              Date.parse(point.end) === start + (index + 1) * quarterMs,
+          )
+        );
+      },
+      { path: ["points"], message: "Quarters must cover the Warsaw day in chronological order" },
+    ),
   );
 export type Day = z.infer<typeof daySchema>;
 export type Point = z.infer<typeof pointSchema>;
