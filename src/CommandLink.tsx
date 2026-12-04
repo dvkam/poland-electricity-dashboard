@@ -2,7 +2,7 @@ import type { MouseEvent, ReactNode } from "react";
 import type { Command, Dispatch } from "./commands";
 
 type Props = {
-  command: Extract<Command, { type: "navigate" | "source.open" }>;
+  command: Extract<Command, { type: "navigate" | "source.open" | "interval.share" }>;
   dispatch: Dispatch;
   href: string;
   children: ReactNode;

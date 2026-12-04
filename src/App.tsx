@@ -10,6 +10,7 @@ import {
   CircleHelp,
   Database,
   Leaf,
+  Link2,
   PlugZap,
   RefreshCw,
   ShieldCheck,
@@ -29,6 +30,7 @@ import { PriceChart } from "./PriceChart";
 import { useDay } from "./useDay";
 import { useDashboardDay } from "./useDashboardDay";
 import { useDashboardApi } from "./useDashboardApi";
+import { earliestDate, readingIndex, shareReadingHref } from "./readingLink";
 import {
   dateLabel,
   fullTime,
@@ -223,8 +225,8 @@ function Guidance({ point, dispatch }: { point: Point | undefined; dispatch: Dis
   );
 }
 export function App() {
-  const { date, now, selectDate, getPendingDate } = useDashboardDay();
-  const [selection, setSelection] = useState<{ date: string; index: number } | null>(null);
+  const { date, now, reading, preview, setPreview, selectReading, getPendingDate } =
+    useDashboardDay();
   const [presentation, setPresentation] = useState({ date, ui: initialView });
   const { ui } = presentation;
   const { data, error, loading, refresh } = useDay(date);
@@ -252,13 +254,12 @@ export function App() {
     }
   }
   const latest = data ? latestIndex(data.points, now) : null;
-  const selected = data
-    ? Math.min(
-        (selection?.date === date ? selection.index : null) ?? latest ?? 0,
-        data.points.length - 1,
-      )
-    : 0;
+  const selection = data
+    ? readingIndex(data.points, preview?.date === date ? preview.start : (reading?.start ?? null))
+    : null;
+  const selected = selection ?? latest ?? 0;
   const point = data?.points[selected];
+  const shareHref = point ? shareReadingHref(new URL(window.location.href), date, point) : null;
   const latestPoint = latest === null ? undefined : data?.points[latest];
   const status = observationState(latestPoint, date, now);
   const dispatch = useCallback<Dispatch>(
@@ -267,11 +268,11 @@ export function App() {
       if (!parsed.success) return { ok: false, error: "Invalid dashboard command" };
       const action = parsed.data;
       function changeDate(value: string): CommandResult {
-        if (value < "2024-06-14" || value > today()) {
+        const currentDay = today();
+        if (value < earliestDate || value > currentDay) {
           return { ok: false, error: "Date is outside the available range" };
         }
-        selectDate(value);
-        setSelection(null);
+        selectReading(value === currentDay ? null : { date: value, start: null });
         return { ok: true };
       }
       switch (action.type) {
@@ -291,20 +292,36 @@ export function App() {
           if (!error) return { ok: false, error: "There is no failed request to retry" };
           refresh();
           break;
-        case "interval.select":
-          if (!data || action.index >= data.points.length) {
+        case "interval.preview":
+        case "interval.select": {
+          const target = data?.points[action.index];
+          if (!target || getPendingDate() !== date) {
             return { ok: false, error: "Quarter is outside the loaded day" };
           }
-          setSelection({ date, index: action.index });
+          if (action.type === "interval.preview") {
+            setPreview({ date, start: target.start });
+            break;
+          }
+          selectReading(
+            { date, start: new Date(target.start).toISOString() },
+            action.index === (latest ?? 0),
+          );
           if (action.focus) {
             document
               .getElementById(action.focus === "timeline" ? "timeline-slider" : "price-heading")
               ?.focus();
           }
           break;
+        }
         case "interval.latest":
-          if (latest === null) return { ok: false, error: "No latest measurement" };
-          setSelection(null);
+          if (latest === null || getPendingDate() !== date)
+            return { ok: false, error: "No latest measurement" };
+          selectReading(reading ? { date, start: null } : null);
+          break;
+        case "interval.share":
+          if (!shareHref || getPendingDate() !== date)
+            return { ok: false, error: "No loaded reading to share" };
+          window.open(shareHref, "_blank", "noreferrer");
           break;
         case "csv.download":
           if (!data) return { ok: false, error: "No loaded day to export" };
@@ -339,9 +356,22 @@ export function App() {
       }
       return { ok: true };
     },
-    [availableDisclosures, data, date, error, getPendingDate, latest, loading, refresh, selectDate],
+    [
+      availableDisclosures,
+      data,
+      date,
+      error,
+      getPendingDate,
+      latest,
+      loading,
+      reading,
+      refresh,
+      selectReading,
+      setPreview,
+      shareHref,
+    ],
   );
-  const followingLatest = selection?.date !== date;
+  const followingLatest = selection === null;
   const snapshot = useMemo(
     () => ({
       date,
@@ -431,7 +461,7 @@ export function App() {
               <button
                 type="button"
                 className="icon-button"
-                disabled={date <= "2024-06-14"}
+                disabled={date <= earliestDate}
                 data-command="date.previous"
                 onClick={() => dispatch({ type: "date.previous" })}
                 aria-label="Poprzedni dzień"
@@ -445,7 +475,7 @@ export function App() {
               <input
                 id="selected-date"
                 type="date"
-                min="2024-06-14"
+                min={earliestDate}
                 max={today()}
                 value={date}
                 data-command="date.set"
@@ -535,15 +565,28 @@ export function App() {
                 WYBRANY ODCZYT <b>{point ? intervalLabel(point) : "—"}</b>
                 <span className="snapshot-date">{dateLabel(date)}</span>
               </span>
-              <button
-                type="button"
-                className="text-link"
-                disabled={latest === null}
-                data-command="interval.latest"
-                onClick={() => dispatch({ type: "interval.latest" })}
-              >
-                Ostatni pomiar <ArrowRight size={14} />
-              </button>
+              <div className="snapshot-actions">
+                {shareHref && (
+                  <CommandLink
+                    className="text-link"
+                    href={shareHref}
+                    command={{ type: "interval.share" }}
+                    dispatch={dispatch}
+                    external
+                  >
+                    Udostępnij odczyt <Link2 size={14} />
+                  </CommandLink>
+                )}
+                <button
+                  type="button"
+                  className="text-link"
+                  disabled={latest === null}
+                  data-command="interval.latest"
+                  onClick={() => dispatch({ type: "interval.latest" })}
+                >
+                  Ostatni pomiar <ArrowRight size={14} />
+                </button>
+              </div>
             </div>
             <div className="stats-grid">
               <Stat

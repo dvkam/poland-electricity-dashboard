@@ -85,12 +85,12 @@ export function Timeline({ day, selected, view, origin, dispatch }: Props) {
           viewBox={`0 0 ${width} ${height}`}
           role="img"
           aria-label="Wykres produkcji i zapotrzebowania. Wybierz kwadrans suwakiem poniżej."
-          data-command="interval.select"
+          data-command="interval.preview"
           onPointerMove={(event) => {
             const bounds = event.currentTarget.getBoundingClientRect();
             const x = ((event.clientX - bounds.left) / bounds.width) * width;
             dispatch({
-              type: "interval.select",
+              type: "interval.preview",
               index: Math.min(points.length - 1, Math.max(0, Math.floor((x - left) / step))),
             });
           }}
