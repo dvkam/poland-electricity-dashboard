@@ -371,6 +371,18 @@ a:focus-visible {
   letter-spacing: 0;
   font-size: 12px;
 }
+.snapshot-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px 16px;
+}
+.snapshot-actions .text-link {
+  white-space: nowrap;
+}
+.snapshot-actions a {
+  text-decoration: underline;
+}
 .text-link {
   display: inline-flex;
   align-items: center;
@@ -535,6 +547,7 @@ h2 {
   color: #66788c;
 }
 .chart-container svg {
+  cursor: pointer;
   width: 100%;
   height: auto;
   display: block;
@@ -821,6 +834,7 @@ h2 {
   margin-top: 5px;
 }
 .price-chart {
+  cursor: pointer;
   width: 100%;
   display: block;
   margin: 15px 0;
@@ -1422,10 +1436,6 @@ h2 {
     display: block;
     flex-basis: 100%;
     margin: 0;
-  }
-  .snapshot-heading > .text-link {
-    font-size: 12px;
-    white-space: nowrap;
   }
   .stats-grid {
     gap: 10px;
