@@ -21,10 +21,11 @@ export function CommandLink({
   external,
 }: Props) {
   function activate(event: MouseEvent<HTMLAnchorElement>) {
-    if (event.button !== 0 && event.button !== 1) return;
+    if (event.button !== 0 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) {
+      return;
+    }
     event.preventDefault();
-    const newTab = event.button === 1 || event.ctrlKey || event.metaKey || event.shiftKey;
-    dispatch(command.type === "navigate" && newTab ? { ...command, newTab } : command);
+    dispatch(command);
   }
   return (
     <a
@@ -35,7 +36,6 @@ export function CommandLink({
       rel={external ? "noreferrer" : undefined}
       data-command={command.type}
       onClick={activate}
-      onAuxClick={activate}
     >
       {children}
     </a>

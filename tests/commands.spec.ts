@@ -275,6 +275,35 @@ test("evidence, downloads and navigation share browser-visible effects", async (
   }
 });
 
+test("plain link clicks dispatch while all primary click modifiers keep browser defaults", async ({
+  page,
+}) => {
+  const defaultPrevented = await page.getByRole("link", { name: "Przegląd" }).evaluate((link) => {
+    function prevented(modifiers: MouseEventInit) {
+      const event = new MouseEvent("click", { bubbles: true, cancelable: true, ...modifiers });
+      let observed = false;
+      document.addEventListener(
+        "click",
+        () => {
+          observed = event.defaultPrevented;
+          event.preventDefault();
+        },
+        { once: true },
+      );
+      link.dispatchEvent(event);
+      return observed;
+    }
+    return [
+      prevented({}),
+      prevented({ altKey: true }),
+      prevented({ ctrlKey: true }),
+      prevented({ metaKey: true }),
+      prevented({ shiftKey: true }),
+    ];
+  });
+  expect(defaultPrevented).toEqual([true, false, false, false, false]);
+});
+
 async function checkPopup(
   page: Page,
   locator: Locator,
