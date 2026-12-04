@@ -25,7 +25,7 @@ import { FlowMap } from "./FlowMap";
 import { Timeline } from "./Timeline";
 import { PriceChart } from "./PriceChart";
 import { useDay } from "./useDay";
-import { useDashboardDay } from "./useDashboardDay";
+import { firstDate, readingUrl, useDashboardDay } from "./useDashboardDay";
 import {
   dateLabel,
   fullTime,
@@ -209,26 +209,25 @@ function Guidance({ point }: { point: Point | undefined }) {
   );
 }
 export function App() {
-  const { date, now, selectDate } = useDashboardDay();
-  const [selection, setSelection] = useState<{ date: string; index: number } | null>(null);
+  const { date, now, start, selectDate, selectQuarter } = useDashboardDay();
   const [sourceRequest, setSourceRequest] = useState<EvidenceRequest | null>(null);
   const { data, error, loading, refresh } = useDay(date);
   const latest = data ? latestIndex(data.points, now) : null;
-  const selected = data
-    ? Math.min(
-        (selection?.date === date ? selection.index : null) ?? latest ?? 0,
-        data.points.length - 1,
-      )
-    : 0;
+  const linkedIndex =
+    data && start !== undefined
+      ? data.points.findIndex((quarter) => Date.parse(quarter.start) === start)
+      : -1;
+  const selected = linkedIndex >= 0 ? linkedIndex : (latest ?? 0);
   const point = data?.points[selected];
   const latestPoint = latest === null ? undefined : data?.points[latest];
   const status = observationState(latestPoint, date, now);
-  const selectInterval = useCallback((index: number) => setSelection({ date, index }), [date]);
-  function changeDate(value: string) {
-    if (!value || value < "2024-06-14" || value > today()) return;
-    selectDate(value);
-    setSelection(null);
-  }
+  const selectInterval = useCallback(
+    (index: number) => {
+      const quarter = data?.points[index];
+      if (quarter) selectQuarter(quarter.start, index === selected);
+    },
+    [data, selectQuarter, selected],
+  );
   function evidence(event: TriggerClick, source: SourceId | null = null) {
     setSourceRequest({ source, origin: triggerPoint(event) });
   }
@@ -279,8 +278,8 @@ export function App() {
               <button
                 type="button"
                 className="icon-button"
-                disabled={date <= "2024-06-14"}
-                onClick={() => changeDate(shiftDate(date, -1))}
+                disabled={date <= firstDate}
+                onClick={() => selectDate(shiftDate(date, -1))}
                 aria-label="Poprzedni dzień"
               >
                 <ChevronLeft size={18} />
@@ -292,29 +291,22 @@ export function App() {
               <input
                 id="selected-date"
                 type="date"
-                min="2024-06-14"
+                min={firstDate}
                 max={today()}
                 value={date}
-                onChange={(event) => changeDate(event.target.value)}
+                onChange={(event) => selectDate(event.target.value)}
               />
               <button
                 type="button"
                 className="icon-button"
                 disabled={date >= today()}
-                onClick={() => changeDate(shiftDate(date, 1))}
+                onClick={() => selectDate(shiftDate(date, 1))}
                 aria-label="Następny dzień"
               >
                 <ChevronRight size={18} />
               </button>
             </div>
-            <button
-              type="button"
-              className="today-button"
-              onClick={() => {
-                changeDate(today());
-                setSelection(null);
-              }}
-            >
+            <button type="button" className="today-button" onClick={() => selectDate(today())}>
               Dzisiaj
             </button>
           </div>
@@ -372,14 +364,24 @@ export function App() {
                 WYBRANY ODCZYT <b>{point ? intervalLabel(point) : "—"}</b>
                 <span className="snapshot-date">{dateLabel(date)}</span>
               </span>
-              <button
-                type="button"
-                className="text-link"
-                disabled={latest === null}
-                onClick={() => setSelection(null)}
-              >
-                Ostatni pomiar <ArrowRight size={14} />
-              </button>
+              <div className="snapshot-actions">
+                {point && (
+                  <a
+                    className="text-link"
+                    href={readingUrl(window.location.href, date, point.start)}
+                  >
+                    Udostępnij odczyt
+                  </a>
+                )}
+                <button
+                  type="button"
+                  className="text-link"
+                  disabled={latest === null}
+                  onClick={() => latest !== null && selectInterval(latest)}
+                >
+                  Ostatni pomiar <ArrowRight size={14} />
+                </button>
+              </div>
             </div>
             <div className="stats-grid">
               <Stat

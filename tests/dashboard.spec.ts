@@ -99,6 +99,89 @@ test("repeated hours have distinct visible offsets", async ({ page }) => {
   await expect(page.locator(".interval-label")).toContainText("02:15–02:30 (UTC+1)");
 });
 
+test("reading links restore repeated quarters and support browser history across days", async ({
+  page,
+}) => {
+  const first = "/?date=2026-10-25&start=2026-10-25T00:15:00.000Z";
+  await page.addInitScript(() =>
+    sessionStorage.setItem("initialHistoryLength", String(history.length)),
+  );
+  await page.goto(first);
+  const slider = page.getByRole("slider", { name: "Wybierz kwadrans" });
+  await expect(slider).toHaveValue("9");
+  await expect(page).toHaveURL(first);
+  const length = await page.evaluate(() => history.length);
+  expect(length).toBe(
+    await page.evaluate(() => Number(sessionStorage.getItem("initialHistoryLength"))),
+  );
+  await slider.fill("13");
+  const second = new URL(
+    (await page.getByRole("link", { name: "Udostępnij odczyt" }).getAttribute("href")) ?? "",
+  );
+  expect(second.pathname).toBe("/");
+  expect(second.searchParams.get("date")).toBe("2026-10-25");
+  expect(second.searchParams.get("start")).toBe("2026-10-25T01:15:00.000Z");
+  await expect(page).toHaveURL(second.href);
+  await expect(page.locator(".price-selected")).toContainText("213,00");
+  await page.locator(".price-chart rect").nth(13).hover();
+  await expect(slider).toHaveValue("13");
+  expect(await page.evaluate(() => history.length)).toBe(length + 1);
+  await page.getByLabel("Dzień danych").fill("2026-09-14");
+  await expect(slider).toHaveAttribute("max", "95");
+  await page.goBack();
+  await expect(slider).toHaveValue("13");
+  await expect(page.locator(".snapshot-heading")).toContainText("02:15–02:30 (UTC+1)");
+  await page.goBack();
+  await expect(slider).toHaveValue("9");
+  await page.goForward();
+  await expect(slider).toHaveValue("13");
+  await page.goForward();
+  await expect(page.getByLabel("Dzień danych")).toHaveValue("2026-09-14");
+});
+
+test("share links follow the deployment path and load the same quarter afresh", async ({
+  page,
+}) => {
+  await page.goto("/dashboard/");
+  await page.getByRole("slider", { name: "Wybierz kwadrans" }).fill("13");
+  const share = page.getByRole("link", { name: "Udostępnij odczyt" });
+  await expect(share).toBeVisible();
+  const href = new URL((await share.getAttribute("href")) ?? "");
+  expect(href.pathname).toBe("/dashboard/");
+  await page.goto("about:blank");
+  await page.goto(href.href);
+  await expect(page.getByRole("slider", { name: "Wybierz kwadrans" })).toHaveValue("13");
+  await expect(page.locator(".snapshot-heading")).toContainText("02:15–02:30 (UTC+1)");
+});
+
+test("an out-of-day start uses the linked day's default quarter", async ({ page }) => {
+  await page.goto("/?date=2026-09-14&start=2026-10-25T01:15:00Z");
+  await expect(page.getByLabel("Dzień danych")).toHaveValue("2026-09-14");
+  await expect(page.getByRole("slider", { name: "Wybierz kwadrans" })).toHaveValue("95");
+});
+
+test("a linked day that fails during history navigation keeps its quarter for retry", async ({
+  page,
+}) => {
+  const linked = "/?date=2026-09-14&start=2026-09-14T10:15:00Z";
+  await page.goto(linked);
+  const slider = page.getByRole("slider", { name: "Wybierz kwadrans" });
+  await expect(slider).toHaveValue("49");
+  await page.getByRole("button", { name: "Dzisiaj", exact: true }).click();
+  await expect(slider).toHaveAttribute("max", "99");
+  await page.route("**/api/v1/day?date=2026-09-14", (route) => route.fulfill({ status: 503 }), {
+    times: 1,
+  });
+  await page.goBack();
+  await expect(page.getByRole("alert")).toBeVisible();
+  await expect(page).toHaveURL(linked);
+  await expect(page.getByLabel("Dzień danych")).toHaveValue("2026-09-14");
+  await expect(page.locator(".stats-grid")).toHaveCount(0);
+  await page.getByRole("button", { name: "Spróbuj ponownie" }).click();
+  await expect(slider).toHaveValue("49");
+  await expect(page.locator(".snapshot-heading")).toContainText("12:15–12:30 (UTC+2)");
+});
+
 test("today follows midnight while a selected historical day stays put", async ({ page }) => {
   await page.clock.setFixedTime(new Date("2026-10-24T21:59:50Z"));
   await page.goto("/");

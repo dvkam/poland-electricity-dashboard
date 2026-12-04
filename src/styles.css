@@ -371,6 +371,11 @@ a:focus-visible {
   letter-spacing: 0;
   font-size: 12px;
 }
+.snapshot-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px 16px;
+}
 .text-link {
   display: inline-flex;
   align-items: center;
@@ -380,6 +385,10 @@ a:focus-visible {
   font-weight: 550;
   color: #596c81;
   padding: 0;
+}
+.snapshot-actions a {
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 .text-link:hover {
   color: #cc3244;
@@ -1423,8 +1432,9 @@ h2 {
     flex-basis: 100%;
     margin: 0;
   }
-  .snapshot-heading > .text-link {
-    font-size: 12px;
+  .snapshot-actions {
+    flex-direction: column;
+    align-items: flex-end;
     white-space: nowrap;
   }
   .stats-grid {

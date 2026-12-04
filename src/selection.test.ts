@@ -1,6 +1,48 @@
 import { describe, expect, it } from "vitest";
 import { intervalLabel, latestIndex, observationState, pointSchema } from "./data";
-import { selectedDate } from "./useDashboardDay";
+import { readingUrl, readSelection, selectedDate } from "./useDashboardDay";
+
+describe("reading links", () => {
+  const now = Date.parse("2026-10-25T12:00:00Z");
+  const date = "2026-10-25";
+  const href = "https://example.test/dashboard/?view=grid";
+  function read(day: string, start?: string) {
+    const url = new URL(href);
+    url.searchParams.set("date", day);
+    if (start !== undefined) url.searchParams.set("start", start);
+    return readSelection(url, now);
+  }
+
+  it.each(["2026-10-25T00:15:00Z", "2026-10-25T01:15:00.000Z", "2026-10-24T22:00Z"])(
+    "preserves the UTC instant %s on the Warsaw day",
+    (start) => {
+      const url = new URL(readingUrl(href, date, start));
+      expect(url.pathname).toBe("/dashboard/");
+      expect(url.searchParams.get("view")).toBe("grid");
+      expect(readSelection(url, now)).toEqual({ kind: "history", date, start: Date.parse(start) });
+      expect(read(date, start)).toEqual({ kind: "history", date, start: Date.parse(start) });
+    },
+  );
+
+  it.each([
+    undefined,
+    "not-a-time",
+    "2026-10-25T00:07:00Z",
+    "2026-10-25T00:15:15Z",
+    "2026-10-25T00:15:00.00001Z",
+    "2026-10-25T00:15:00",
+    "2026-10-25T23:00:00Z",
+  ])("uses the linked day's default when the start is %s", (start) => {
+    expect(read(date, start)).toEqual({ kind: "history", date });
+  });
+
+  it.each(["2026-09-31", "2026-9-14", "2024-06-13", "2026-10-26"])(
+    "uses the normal initial day when the date is %s",
+    (day) => {
+      expect(read(day, "2026-10-25T00:15:00Z")).toEqual({ kind: "today" });
+    },
+  );
+});
 
 describe("Warsaw observation selection", () => {
   it("keeps the repeated autumn hour unambiguous", () => {
