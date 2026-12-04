@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { intervalLabel, latestIndex, observationState, pointSchema } from "./data";
-import { selectedDate } from "./useDashboardDay";
+import { readSelection, selectedDate } from "./useDashboardDay";
 
 describe("Warsaw observation selection", () => {
   it("keeps the repeated autumn hour unambiguous", () => {
@@ -57,5 +57,43 @@ describe("Warsaw observation selection", () => {
     const hourly = { ...point, generationEnd: "2026-10-24T23:00:00Z" };
     expect(latestIndex([hourly], now + 600_000)).toBeNull();
     expect(latestIndex([hourly], now + 3_600_000)).toBe(0);
+  });
+});
+
+describe("reading links", () => {
+  const now = Date.parse("2026-10-25T12:00:00Z");
+  const date = "2026-10-25";
+  const parse = (date: string, start?: string) =>
+    readSelection(new URLSearchParams(start === undefined ? { date } : { date, start }), now);
+
+  it("distinguishes the repeated hour by UTC instant", () => {
+    for (const start of ["2026-10-25T00:15:00Z", "2026-10-25T01:15:00.000Z"]) {
+      expect(parse(date, start)).toEqual({ kind: "history", date, start: Date.parse(start) });
+    }
+  });
+
+  it("checks the Warsaw day rather than the UTC calendar date", () => {
+    const start = "2026-10-24T22:00:00Z";
+    expect(parse(date, start)).toEqual({ kind: "history", date, start: Date.parse(start) });
+    expect(parse(date, "2026-10-25T23:00:00Z")).toEqual({ kind: "history", date, start: null });
+  });
+
+  it("keeps valid dates when no valid quarter boundary is supplied", () => {
+    for (const start of [
+      undefined,
+      "broken",
+      "2026-10-25T02:05:00Z",
+      "2026-10-25T02:15:00.0001Z",
+      "2026-10-24T24:00:00Z",
+      "2026-10-25T02:15:00+01:00",
+    ]) {
+      expect(parse(date, start)).toEqual({ kind: "history", date, start: null });
+    }
+  });
+
+  it("ignores invalid, future and unsupported days", () => {
+    for (const date of ["", "2026-02-30", "2026-3-29", "2026-10-26", "2024-06-13"]) {
+      expect(parse(date, "2026-10-25T00:15:00Z")).toEqual({ kind: "today", start: null });
+    }
   });
 });

@@ -371,6 +371,15 @@ a:focus-visible {
   letter-spacing: 0;
   font-size: 12px;
 }
+.snapshot-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px 16px;
+}
+.snapshot-actions .share-reading {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
 .text-link {
   display: inline-flex;
   align-items: center;
@@ -1407,6 +1416,8 @@ h2 {
   .snapshot-heading {
     letter-spacing: 0;
     align-items: flex-start;
+    flex-wrap: wrap;
+    gap: 8px 16px;
   }
   .snapshot-heading > span {
     display: flex;
@@ -1422,10 +1433,6 @@ h2 {
     display: block;
     flex-basis: 100%;
     margin: 0;
-  }
-  .snapshot-heading > .text-link {
-    font-size: 12px;
-    white-space: nowrap;
   }
   .stats-grid {
     gap: 10px;

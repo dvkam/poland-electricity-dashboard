@@ -6,8 +6,13 @@ import { useChartWidth } from "./useChartWidth";
 import { fuels, generationIntervalLabel, numberLabel, timeLabel } from "./data";
 import type { Day } from "./data";
 
-type Props = { day: Day; selected: number; onSelect: (index: number) => void };
-export function Timeline({ day, selected, onSelect }: Props) {
+type Props = {
+  day: Day;
+  selected: number;
+  onSelect: (index: number) => void;
+  onPreview: (index: number | null) => void;
+};
+export function Timeline({ day, selected, onSelect, onPreview }: Props) {
   const [view, setView] = useState<"mix" | "demand">("mix");
   const points = day.points;
   const chosen = points[selected];
@@ -34,6 +39,11 @@ export function Timeline({ day, selected, onSelect }: Props) {
   const ceiling = Math.ceil(maxValue / 5000) * 5000;
   const step = plotWidth / points.length;
   const y = (value: number) => top + plotHeight - (value / ceiling) * plotHeight;
+  function indexAt(svg: SVGSVGElement, clientX: number) {
+    const bounds = svg.getBoundingClientRect();
+    const x = ((clientX - bounds.left) / bounds.width) * width;
+    return Math.min(points.length - 1, Math.max(0, Math.floor((x - left) / step)));
+  }
   const demandSegments: string[] = [];
   let current = "";
   points.forEach((point, index) => {
@@ -79,10 +89,10 @@ export function Timeline({ day, selected, onSelect }: Props) {
           viewBox={`0 0 ${width} ${height}`}
           role="img"
           aria-label="Wykres produkcji i zapotrzebowania. Wybierz kwadrans suwakiem poniżej."
-          onPointerMove={(event) => {
-            const bounds = event.currentTarget.getBoundingClientRect();
-            const x = ((event.clientX - bounds.left) / bounds.width) * width;
-            onSelect(Math.min(points.length - 1, Math.max(0, Math.floor((x - left) / step))));
+          onPointerMove={(event) => onPreview(indexAt(event.currentTarget, event.clientX))}
+          onPointerLeave={() => onPreview(null)}
+          onPointerUp={(event) => {
+            if (event.button === 0) onSelect(indexAt(event.currentTarget, event.clientX));
           }}
         >
           <defs>
