@@ -1,6 +1,16 @@
 import { expect, test } from "@playwright/test";
 import { fixtureDay } from "./fixtures";
 
+const autumnDay = "2026-10-25";
+const firstRepeatedStart = "2026-10-25T00:15:00Z";
+const secondRepeatedStart = "2026-10-25T01:15:00.000Z";
+
+function readingPath(path: string, date: string, start?: string) {
+  const params = new URLSearchParams({ date });
+  if (start !== undefined) params.set("start", start);
+  return `${path}?${params}`;
+}
+
 test.beforeEach(async ({ page }) => {
   await page.clock.install({ time: new Date("2026-10-25T12:00:00Z") });
   await page.route("**/api/v1/day?*", (route) => {
@@ -97,6 +107,134 @@ test("repeated hours have distinct visible offsets", async ({ page }) => {
   await expect(page.locator(".interval-label")).toContainText("02:15–02:30 (UTC+2)");
   await slider.fill("13");
   await expect(page.locator(".interval-label")).toContainText("02:15–02:30 (UTC+1)");
+});
+
+for (const path of ["/", "/dashboard/"]) {
+  test(`a reading from ${path} opens the same quarter in a fresh browser context`, async ({
+    page,
+    browser,
+  }) => {
+    await page.route("**/api/v1/day?*", (route) => {
+      const day = fixtureDay();
+      const quarter = day.points[9]!;
+      quarter.generationStart = "2026-10-25T00:00:00Z";
+      quarter.generationEnd = "2026-10-25T01:00:00Z";
+      quarter.guidance = 3;
+      quarter.netImportMw = -1234;
+      return route.fulfill({ json: day });
+    });
+    const incoming = readingPath(path, autumnDay, firstRepeatedStart);
+    await page.goto(incoming);
+    const slider = page.getByRole("slider", { name: "Wybierz kwadrans" });
+    await expect(slider).toHaveValue("9");
+    await expect(page.locator(".stat-value").last()).toHaveText("209,00zł/MWh");
+    await expect(page.locator(".price-selected")).toContainText("209,00");
+    await expect(page.locator(".flow-summary")).toContainText("1,23");
+    await expect(page.locator(".guidance")).toContainText("Wymagane ograniczenie");
+    await expect(page.locator(".interval-label")).toHaveText(
+      "Średnia godzinowa · 02:00 UTC+2–02:00 UTC+1",
+    );
+    await expect(page.locator(".mix-panel .small-tag")).toContainText("Średnia godzinowa");
+    await page.getByRole("button", { name: /Raportowana produkcja netto/ }).click();
+    await expect(page.getByRole("dialog")).toContainText("UTC: 2026-10-25T00:15:00.000Z");
+    await page.keyboard.press("Escape");
+    await expect(page).toHaveURL(incoming);
+    await slider.fill("13");
+    await expect(page.locator(".snapshot-heading")).toContainText("02:15–02:30 (UTC+1)");
+    const share = page.getByRole("link", { name: "Udostępnij odczyt" });
+    await expect(share).toBeVisible();
+    const href = new URL((await share.getAttribute("href"))!);
+    expect(href.pathname + href.search).toBe(readingPath(path, autumnDay, secondRepeatedStart));
+    const fresh = await browser.newContext();
+    try {
+      const reader = await fresh.newPage();
+      await reader.clock.setFixedTime(new Date("2026-10-25T12:00:00Z"));
+      await reader.route("**/api/v1/day?*", (route) => route.fulfill({ json: fixtureDay() }));
+      await reader.goto(href.href);
+      await expect(reader.getByRole("slider", { name: "Wybierz kwadrans" })).toHaveValue("13");
+      await expect(reader.locator(".snapshot-heading")).toContainText("02:15–02:30 (UTC+1)");
+    } finally {
+      await fresh.close();
+    }
+  });
+}
+
+test("history restores distinct quarter and date selections without duplicate entries", async ({
+  page,
+}) => {
+  const first = readingPath("/", autumnDay, firstRepeatedStart);
+  const second = readingPath("/", autumnDay, secondRepeatedStart);
+  await page.goto(first);
+  const entryCount = await page.evaluate(() => history.length);
+  const slider = page.getByRole("slider", { name: "Wybierz kwadrans" });
+  await expect(slider).toHaveValue("9");
+  expect(await page.evaluate(() => history.length)).toBe(entryCount);
+
+  const selectedBar = page.locator('.price-chart rect[fill="#cf3346"]');
+  await selectedBar.click();
+  expect(await page.evaluate(() => history.length)).toBe(entryCount);
+  await slider.fill("13");
+  await expect(page).toHaveURL(second);
+  const historicalDay = "2026-09-14";
+  await page.getByLabel("Dzień danych").fill(historicalDay);
+  await expect(page).toHaveURL(readingPath("/", historicalDay));
+  await expect(slider).toHaveValue("95");
+  expect(await page.evaluate(() => history.length)).toBe(entryCount + 2);
+
+  await page.goBack();
+  await expect(page).toHaveURL(second);
+  await expect(page.getByLabel("Dzień danych")).toHaveValue(autumnDay);
+  await expect(slider).toHaveValue("13");
+  await page.goBack();
+  await expect(slider).toHaveValue("9");
+  await page.goForward();
+  await expect(slider).toHaveValue("13");
+  await page.goForward();
+  await expect(page.getByLabel("Dzień danych")).toHaveValue(historicalDay);
+  await expect(slider).toHaveValue("95");
+});
+
+for (const [description, start] of [
+  ["missing", undefined],
+  ["malformed", "not-a-time"],
+  ["not on a quarter", "2026-09-14T10:01:00Z"],
+  ["outside the Warsaw day", "2026-09-14T22:00:00Z"],
+] as const) {
+  test(`a ${description} start uses the linked day's default quarter`, async ({ page }) => {
+    const date = "2026-09-14";
+    await page.goto(readingPath("/", date, start));
+    await expect(page.getByLabel("Dzień danych")).toHaveValue(date);
+    await expect(page.getByRole("slider", { name: "Wybierz kwadrans" })).toHaveValue("95");
+  });
+}
+
+test("an impossible linked date uses the initial day and its default quarter", async ({ page }) => {
+  await page.goto(readingPath("/", "2026-09-31", firstRepeatedStart));
+  await expect(page.getByLabel("Dzień danych")).toHaveValue(autumnDay);
+  await expect(page.getByRole("slider", { name: "Wybierz kwadrans" })).toHaveValue("55");
+});
+
+test("retry keeps the linked quarter after a failed linked-day load", async ({ page }) => {
+  const date = "2026-09-14";
+  const linked = readingPath("/", date, "2026-09-14T10:00:00Z");
+  await page.goto(linked);
+  const slider = page.getByRole("slider", { name: "Wybierz kwadrans" });
+  await expect(slider).toHaveValue("48");
+  await page.getByLabel("Dzień danych").fill(autumnDay);
+  await expect(slider).toHaveValue("55");
+  await page.route(`**/api/v1/day?date=${date}`, (route) => route.fulfill({ status: 503 }), {
+    times: 1,
+  });
+  await page.goBack();
+  await expect(page.getByRole("alert")).toBeVisible();
+  await expect(page).toHaveURL(linked);
+  await expect(page.getByLabel("Dzień danych")).toHaveValue(date);
+  await expect(page.locator(".stats-grid")).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Udostępnij odczyt" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Spróbuj ponownie" }).click();
+  await expect(slider).toHaveValue("48");
+  await expect(page.locator(".snapshot-heading")).toContainText("12:00–12:15 (UTC+2)");
+  await expect(page).toHaveURL(linked);
 });
 
 test("today follows midnight while a selected historical day stays put", async ({ page }) => {

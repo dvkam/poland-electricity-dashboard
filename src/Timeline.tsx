@@ -79,7 +79,8 @@ export function Timeline({ day, selected, onSelect }: Props) {
           viewBox={`0 0 ${width} ${height}`}
           role="img"
           aria-label="Wykres produkcji i zapotrzebowania. Wybierz kwadrans suwakiem poniżej."
-          onPointerMove={(event) => {
+          onPointerUp={(event) => {
+            if (event.button !== 0) return;
             const bounds = event.currentTarget.getBoundingClientRect();
             const x = ((event.clientX - bounds.left) / bounds.width) * width;
             onSelect(Math.min(points.length - 1, Math.max(0, Math.floor((x - left) / step))));
@@ -203,8 +204,8 @@ export function Timeline({ day, selected, onSelect }: Props) {
         </span>
       </div>
       <div className="chart-footnote">
-        Wybierz kwadrans suwakiem. Historyczne średnie godzinowe produkcji i popytu obejmują cztery
-        kwadranse, nie są osobnymi pomiarami. Kreskowanie oznacza brak danych.
+        Wybierz kwadrans na wykresie lub suwakiem. Historyczne średnie godzinowe produkcji i popytu
+        obejmują cztery kwadranse, nie są osobnymi pomiarami. Kreskowanie oznacza brak danych.
       </div>
     </section>
   );

@@ -68,7 +68,7 @@ export const pointSchema = z.object({
   guidance: z.number().int().min(0).max(3).nullable(),
   guidancePublishedAt: timestamp.nullable(),
 });
-const quarterMs = 15 * 60_000;
+export const quarterMs = 15 * 60_000;
 export const daySchema = z
   .object({
     schemaVersion: z.literal(1),
