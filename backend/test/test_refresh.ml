@@ -68,3 +68,59 @@ let () =
   assert (Store.retry_time ~now:100. "75" = Some 175.);
   assert (Store.retry_time ~now:0. "Fri, 20 Nov 2026 14:00:00 GMT" = Time.parse_utc "2026-11-20T14:00:00Z");
   assert (Store.retry_time ~now:0. "invalid" = None)
+
+let () = Lwt_main.run (
+  let gzip body = Lwt_process.pmap ("gzip", [|"gzip"; "-c"|]) body in
+  let json = {|{"value":[1,2,3]}|} in
+  let padded size = json ^ String.make (size - String.length json) ' ' in
+  gzip json >>= fun compressed ->
+  gzip (padded 8_000_000) >>= fun at_limit ->
+  gzip (padded 8_000_001) >>= fun oversized ->
+  let addr = Unix.ADDR_INET (Unix.inet_addr_loopback, 0) in
+  let socket = Lwt_unix.socket ~cloexec:true Unix.PF_INET Unix.SOCK_STREAM 0 in
+  let respond _ (input, output) =
+    Lwt_io.read_line input >>= fun request ->
+    let rec read_headers accepts_gzip =
+      Lwt_io.read_line input >>= function
+      | "" -> Lwt.return accepts_gzip
+      | line ->
+          let advertises_gzip = match String.split_on_char ':' (String.lowercase_ascii line) with
+            | ["accept-encoding"; encodings] ->
+                List.mem "gzip" (List.map String.trim (String.split_on_char ',' encodings))
+            | _ -> false in
+          read_headers (accepts_gzip || advertises_gzip)
+    in
+    read_headers false >>= fun accepts_gzip ->
+    let gzipped status headers body =
+      if accepts_gzip then status, "Content-Encoding: gzip\r\n" ^ headers, body
+      else "406 Not Acceptable", "", "" in
+    let status, headers, body = match String.split_on_char ' ' request with
+      | "GET" :: "/redirect" :: _ -> "302 Found", "Location: /gzip\r\n", ""
+      | "GET" :: "/gzip" :: _ -> gzipped "200 OK" "" compressed
+      | "GET" :: "/at-limit" :: _ -> gzipped "200 OK" "" at_limit
+      | "GET" :: "/oversized" :: _ -> gzipped "200 OK" "" oversized
+      | "GET" :: "/retry" :: _ -> gzipped "429 Too Many Requests" "Retry-After: 75\r\n" compressed
+      | _ -> "404 Not Found", "", "" in
+    Lwt_io.fprintf output "HTTP/1.1 %s\r\nConnection: close\r\nContent-Length: %d\r\n%s\r\n%s"
+      status (String.length body) headers body >>= fun () ->
+    Lwt_io.flush output
+  in
+  Lwt_io.establish_server_with_client_address ~fd:socket addr respond >>= fun server ->
+  Lwt.finalize (fun () ->
+    let port = match Lwt_unix.getsockname socket with Unix.ADDR_INET (_, port) -> port | _ -> assert false in
+    let fetch path = Store.request (Printf.sprintf "http://127.0.0.1:%d%s" port path) in
+    let expected = Yojson.Safe.from_string json in
+    fetch "/redirect" >>= fun payload ->
+    assert (payload = expected);
+    fetch "/at-limit" >>= fun payload ->
+    assert (payload = expected);
+    Lwt.try_bind (fun () -> fetch "/oversized") (fun _ -> assert false) (function
+      | Store.Source_error _ -> Lwt.return_unit
+      | exn -> Lwt.fail exn) >>= fun () ->
+    let before = Unix.gettimeofday () in
+    Lwt.try_bind (fun () -> fetch "/retry") (fun _ -> assert false) (function
+      | Store.Retry_after (429, until) ->
+          assert (until >= before +. 75. && until <= Unix.gettimeofday () +. 75.);
+          Lwt.return_unit
+      | exn -> Lwt.fail exn))
+    (fun () -> Lwt_io.shutdown_server server))
