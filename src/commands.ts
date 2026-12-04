@@ -23,7 +23,7 @@ export const commandSchema = z.discriminatedUnion("type", [
   command("timeline.view", { view: z.enum(["mix", "demand"]) }),
   command("tariff.select", { tariff: z.enum(["G11", "G12", "dynamic", "PV"]) }),
   command("disclosure.set", { id: disclosures, open: z.boolean() }),
-  command("evidence.open", { source: source.optional() }),
+  command("evidence.open", { source: z.optional(source) }),
   command("evidence.close", {}),
   command("csv.download", {}),
   command("navigate", { to: destinations, newTab: z.boolean().optional() }),

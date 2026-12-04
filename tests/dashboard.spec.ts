@@ -12,6 +12,9 @@ test("shared selection, tariffs, source dialog and CSV work on a 25-hour day", a
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
   await page.goto("/");
+  await expect(
+    page.locator('head link[rel="stylesheet"][href^="https://fonts.googleapis.com/"]'),
+  ).toHaveCount(1);
   await expect(page.getByRole("heading", { name: "Skąd bierze się nasz prąd?" })).toBeVisible();
   await expect(page.getByRole("slider", { name: "Wybierz kwadrans" })).toBeVisible();
   const slider = page.getByRole("slider", { name: "Wybierz kwadrans" });

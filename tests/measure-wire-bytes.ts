@@ -15,7 +15,7 @@ const { values } = parseArgs({
 });
 
 if (values.help) {
-  console.log(`npm ci && npx playwright install chromium
+  console.log(`pnpm install --frozen-lockfile && pnpm exec playwright install chromium
 docker compose up --build -d
 node tests/measure-wire-bytes.ts [--url http://127.0.0.1:8088]
     [--now ISO_INSTANT] [--history YYYY-MM-DD] [--json]

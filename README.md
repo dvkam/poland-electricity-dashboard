@@ -6,7 +6,7 @@ Prąd Polski is a Polish-language dashboard for electricity generation, demand, 
 
 ## Run locally
 
-Install Node.js (see [package.json](package.json)), npm, opam and curl 7.84 or newer. Use Linux, macOS or WSL for the backend; on Debian/Ubuntu install `build-essential`, `pkg-config`, `libgmp-dev` and `libev-dev`.
+Install Node.js (see [`.nvmrc`](.nvmrc)), pnpm (see `packageManager` in [package.json](package.json)), opam and curl 7.84 or newer. Use Linux, macOS or WSL for the backend; on Debian/Ubuntu install `build-essential`, `pkg-config`, `libgmp-dev` and `libev-dev`.
 
 ```sh
 cd backend
@@ -18,8 +18,8 @@ opam exec -- dune exec bin/main.exe
 In another terminal, from the repository root:
 
 ```sh
-npm ci
-npm run dev
+pnpm install --frozen-lockfile
+pnpm run dev
 ```
 
 Open http://127.0.0.1:5173. See [.env.example](.env.example) for configuration. With Windows Node dependencies and a built WSL backend, PowerShell can also launch both via `./start-local.ps1`. With Docker, run `docker compose up --build` and open http://127.0.0.1:8088.
@@ -39,7 +39,7 @@ api.dispatch({ type: "timeline.view", view: "demand" });
 
 ## Verify
 
-Run `npm run check` and `opam exec -- dune runtest --root backend`. The [CI workflow](.github/workflows/check.yml) runs fixture-backed browser and source checks without live feeds. To run the full browser suite locally, run `npm run test:e2e` with both services started and the replay executable built (`opam exec -- dune build --root backend test/replay_day.exe`). Set `PLAYWRIGHT_CHANNEL=chromium` to use Playwright Chromium instead of installed Edge.
+Run `pnpm run check` and `opam exec -- dune runtest --root backend`. The [CI workflow](.github/workflows/check.yml) runs fixture-backed browser and source checks without live feeds. To run the full browser suite locally, run `pnpm run test:e2e` with both services started and the replay executable built (`opam exec -- dune build --root backend test/replay_day.exe`). Set `PLAYWRIGHT_CHANNEL=chromium` to use Playwright Chromium instead of installed Edge.
 
 ## Sources and history
 
