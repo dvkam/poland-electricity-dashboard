@@ -1,8 +1,60 @@
 import { expect, test } from "@playwright/test";
+import { createServer, get } from "node:http";
 import { fixtureDay } from "./fixtures";
 
 test.beforeEach(async ({ page }) => {
   await page.clock.install({ time: new Date("2026-10-25T12:00:00Z") });
+});
+
+test("an unchanged reload revalidates and the next poll displays a source revision", async ({
+  page,
+  baseURL,
+}) => {
+  const day = fixtureDay();
+  let etag = '"original"';
+  const requests: { validator: string | undefined; status: number }[] = [];
+  // Playwright routing disables Chromium's HTTP cache.
+  const server = createServer((request, response) => {
+    const url = new URL(request.url ?? "/", baseURL);
+    if (url.pathname !== "/api/v1/day") {
+      get(url, (upstream) => {
+        response.writeHead(upstream.statusCode ?? 502, upstream.headers);
+        upstream.pipe(response);
+      }).on("error", () => response.writeHead(502).end());
+      return;
+    }
+    const validator = request.headers["if-none-match"];
+    const status = validator === etag ? 304 : 200;
+    requests.push({ validator, status });
+    response.writeHead(status, {
+      "Cache-Control": "private, no-cache",
+      "Content-Type": "application/json",
+      ETag: etag,
+    });
+    response.end(status === 304 ? undefined : JSON.stringify(day));
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  try {
+    const address = server.address();
+    if (!address || typeof address === "string") throw new Error("Missing fixture server port");
+    const stats = page.locator(".stats-grid");
+    await page.goto(`http://127.0.0.1:${address.port}/`);
+    await expect(stats).toBeVisible();
+    expect(requests[0]).toEqual({ validator: undefined, status: 200 });
+
+    const beforeReload = requests.length;
+    await page.reload();
+    await expect(stats).toBeVisible();
+    expect(requests.slice(beforeReload)).toContainEqual({ validator: '"original"', status: 304 });
+
+    etag = '"revised"';
+    for (const point of day.points) point.renewablePercent = 87;
+    await page.clock.fastForward(300_100);
+    await expect(stats).toContainText("87");
+    expect(requests.at(-1)).toEqual({ validator: '"original"', status: 200 });
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
 });
 
 for (const outcome of ["fresh", "failed"] as const) {
