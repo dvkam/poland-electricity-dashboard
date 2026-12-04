@@ -1,4 +1,8 @@
+/// <reference types="node" />
+import { readFileSync } from "node:fs";
+import { gunzipSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
+import { z as classic } from "zod";
 import { fixtureDay } from "../tests/fixtures";
 import {
   daySchema,
@@ -8,7 +12,101 @@ import {
   renewableEnergyShare,
   shiftDate,
   timeLabel,
+  today,
 } from "./data";
+
+const classicNullableNumber = classic.number().finite().nullable();
+const classicTimestamp = classic.string().datetime({ offset: true });
+const classicBorderCodes = ["DE", "CZ", "SK", "UA", "LT", "SE"] as const;
+const classicSourceSchema = classic.object({
+  id: classic.enum(["generation", "flows", "prices", "guidance"]),
+  name: classic.string(),
+  url: classic.string().url(),
+  endpoint: classic.string().url(),
+  note: classic.string(),
+  fetchedAt: classicTimestamp.nullable(),
+  providerGeneratedAt: classicTimestamp.nullable().optional(),
+  cached: classic.boolean(),
+  revalidating: classic.boolean().optional(),
+  error: classic.string().nullable(),
+});
+const classicPointSchema = classic.object({
+  start: classicTimestamp,
+  end: classicTimestamp,
+  generationStart: classicTimestamp.nullable(),
+  generationEnd: classicTimestamp.nullable(),
+  generation: classic.object({
+    coal: classicNullableNumber,
+    lignite: classicNullableNumber,
+    gas: classicNullableNumber,
+    wind: classicNullableNumber,
+    solar: classicNullableNumber,
+    hydro: classicNullableNumber,
+    biomass: classicNullableNumber,
+    storage: classicNullableNumber,
+    other: classicNullableNumber,
+  }),
+  generationMw: classicNullableNumber,
+  demandMw: classicNullableNumber,
+  renewablePercent: classicNullableNumber,
+  pumpingMw: classicNullableNumber,
+  netImportMw: classicNullableNumber,
+  flows: classic.array(
+    classic.object({
+      country: classic.enum(classicBorderCodes),
+      from: classic.string(),
+      to: classic.string(),
+      mw: classicNullableNumber,
+      signedImportMw: classicNullableNumber,
+      importMw: classicNullableNumber.optional(),
+      exportMw: classicNullableNumber.optional(),
+      importPublishedAt: classicTimestamp.nullable().optional(),
+      exportPublishedAt: classicTimestamp.nullable().optional(),
+      kind: classic.literal("physical"),
+      publishedAt: classicTimestamp.nullable(),
+    }),
+  ),
+  rcePlnMwh: classicNullableNumber,
+  pricePublishedAt: classicTimestamp.nullable(),
+  guidance: classic.number().int().min(0).max(3).nullable(),
+  guidancePublishedAt: classicTimestamp.nullable(),
+});
+const classicQuarterMs = 15 * 60_000;
+const classicDaySchema = classic
+  .object({
+    schemaVersion: classic.literal(1),
+    date: classic.string(),
+    timezone: classic.literal("Europe/Warsaw"),
+    generatedAt: classicTimestamp,
+    sources: classic.array(classicSourceSchema),
+    points: classic.array(classicPointSchema).min(92).max(100),
+  })
+  .refine(({ sources }) => new Set(sources.map(({ id }) => id)).size === sources.length, {
+    path: ["sources"],
+    message: "Source IDs must be unique",
+  })
+  .refine(
+    ({ date, points }) => {
+      const first = points[0];
+      if (!first) return false;
+      const start = Date.parse(first.start);
+      const end = start + points.length * classicQuarterMs;
+      return (
+        start % classicQuarterMs === 0 &&
+        today(start) === date &&
+        today(start - 1) !== date &&
+        today(end - 1) === date &&
+        today(end) !== date &&
+        points.every(
+          (point, index) =>
+            Date.parse(point.start) === start + index * classicQuarterMs &&
+            Date.parse(point.end) === start + (index + 1) * classicQuarterMs,
+        )
+      );
+    },
+    { path: ["points"], message: "Quarters must cover the Warsaw day in chronological order" },
+  );
+
 const empty = pointSchema.parse({
   start: "2026-09-13T22:00:00Z",
   end: "2026-09-13T22:15:00Z",
@@ -36,6 +134,156 @@ const empty = pointSchema.parse({
   guidance: null,
   guidancePublishedAt: null,
 });
+
+function expectEquivalent(payload: unknown, success: boolean) {
+  const expected = classicDaySchema.safeParse(payload);
+  const actual = daySchema.safeParse(payload);
+  expect(expected.success).toBe(success);
+  expect(actual.success).toBe(expected.success);
+  if (expected.success && actual.success) expect(actual.data).toStrictEqual(expected.data);
+  if (!expected.success && !actual.success) {
+    const isBoundaryIssue = ({ code }: { code: string }) =>
+      code === "custom" || code === "too_small" || code === "too_big";
+    expect(actual.error.issues.filter(isBoundaryIssue)).toStrictEqual(
+      expected.error.issues.filter(isBoundaryIssue),
+    );
+  }
+}
+
+describe("dashboard boundary schema equivalence", () => {
+  const day = fixtureDay("2026-09-14");
+  const [source] = day.sources;
+  const flow = {
+    country: "DE",
+    from: "DE",
+    to: "PL",
+    mw: 0,
+    signedImportMw: null,
+    kind: "physical",
+    publishedAt: null,
+  };
+  const withSource = (value: object) => ({ ...day, sources: [value] });
+  const withPoint = (changes: object) => ({
+    ...day,
+    points: [{ ...empty, ...changes }, ...day.points.slice(1)],
+  });
+
+  it("parses the replay of the archived Energy-Charts and PSE records identically", () => {
+    // Full output of replay_day.exe 2026-10-25 tests/source-records.
+    const recording = new URL("../tests/archived-day.json.gz", import.meta.url);
+    const archivedDay: unknown = JSON.parse(gunzipSync(readFileSync(recording)).toString("utf8"));
+    expectEquivalent(archivedDay, true);
+  });
+
+  it("agrees on point counts outside the allowed range", () => {
+    const spring = fixtureDay("2026-03-29");
+    const autumn = fixtureDay("2026-10-25");
+    expectEquivalent({ ...spring, points: spring.points.slice(0, -1) }, false);
+    expectEquivalent({ ...autumn, points: [...autumn.points, empty] }, false);
+  });
+
+  it.each([
+    ["below minimum", -1, false],
+    ["minimum", 0, true],
+    ["maximum", 3, true],
+    ["above maximum", 4, false],
+    ["fraction", 1.5, false],
+    ["null", null, true],
+    ["undefined", undefined, false],
+  ] as const)("agrees on guidance: %s", (_, guidance, success) => {
+    expectEquivalent(withPoint({ guidance }), success);
+  });
+
+  it.each([
+    ["UTC", "2026-10-25T00:15:00Z", true],
+    ["positive offset", "2026-10-25T02:15:00+02:00", true],
+    ["negative offset", "2026-10-24T19:15:00-05:00", true],
+    ["missing offset", "2026-10-25T02:15:00", false],
+    ["offset without colon", "2026-10-25T02:15:00+0200", false],
+    ["out-of-range offset", "2026-10-25T02:15:00+24:00", false],
+    ["malformed calendar date", "2026-02-30T02:15:00+02:00", false],
+    ["null day timestamp", null, false],
+  ] as const)("agrees on timestamps: %s", (_, generatedAt, success) => {
+    expectEquivalent({ ...day, generatedAt }, success);
+  });
+
+  it.each([
+    [
+      "non-HTTP URL and normalization",
+      { url: " mailto:info@example.com ", endpoint: " https://example.com/data " },
+      true,
+    ],
+    ["relative URL", { url: "/about" }, false],
+    ["malformed endpoint", { endpoint: "https://" }, false],
+  ] as const)("agrees on source URLs: %s", (_, changes, success) => {
+    expectEquivalent(withSource({ ...source, ...changes }), success);
+  });
+
+  it.each([
+    ["optional fields omitted", {}, true],
+    [
+      "nullable fields explicitly null",
+      { fetchedAt: null, providerGeneratedAt: null, error: null },
+      true,
+    ],
+    [
+      "optional fields set",
+      { providerGeneratedAt: "2026-10-25T02:15:00+02:00", revalidating: false },
+      true,
+    ],
+    [
+      "optional fields explicitly undefined",
+      { providerGeneratedAt: undefined, revalidating: undefined },
+      true,
+    ],
+    ["optional but non-nullable flag", { revalidating: null }, false],
+    ["required timestamp undefined", { fetchedAt: undefined }, false],
+  ] as const)("agrees on source field presence: %s", (_, changes, success) => {
+    expectEquivalent(withSource({ ...source, ...changes }), success);
+  });
+
+  it.each([
+    ["optional fields omitted", {}, true],
+    [
+      "optional fields null",
+      { importMw: null, exportMw: null, importPublishedAt: null, exportPublishedAt: null },
+      true,
+    ],
+    [
+      "optional fields set",
+      {
+        importMw: 1,
+        exportMw: 0,
+        importPublishedAt: "2026-10-25T02:15:00+02:00",
+        exportPublishedAt: "2026-10-25T02:15:00+01:00",
+      },
+      true,
+    ],
+    ["invalid optional timestamp", { importPublishedAt: "2026-10-25T02:15:00" }, false],
+    ["required nullable value undefined", { signedImportMw: undefined }, false],
+    ["invalid border code", { country: "FR" }, false],
+    ["invalid flow kind", { kind: "commercial" }, false],
+  ] as const)("agrees on flow fields: %s", (_, changes, success) => {
+    expectEquivalent(withPoint({ flows: [{ ...flow, ...changes }] }), success);
+  });
+
+  it.each([Infinity, -Infinity, NaN, "10000"])("rejects invalid demand %s", (demandMw) => {
+    expectEquivalent(withPoint({ demandMw }), false);
+  });
+
+  it("rejects absent required nullable fields", () => {
+    const { error: _error, ...sourceWithoutError } = { ...source };
+    expectEquivalent(withSource(sourceWithoutError), false);
+  });
+
+  it("strips unknown fields while retaining explicit nulls", () => {
+    expectEquivalent(
+      { ...withPoint({ unexpected: true, demandMw: null }), unexpected: true },
+      true,
+    );
+  });
+});
+
 describe("electricity data semantics", () => {
   it("formats missing data differently from real zero", () => {
     expect(numberLabel(null)).toBe("—");
@@ -47,7 +295,7 @@ describe("electricity data semantics", () => {
   it.each(["2026-03-29", "2026-09-14", "2026-10-25"])(
     "accepts the complete Warsaw quarter grid on %s",
     (date) => {
-      expect(daySchema.safeParse(fixtureDay(date)).success).toBe(true);
+      expectEquivalent(fixtureDay(date), true);
     },
   );
   it("rejects invalid quarter grids and duplicate sources", () => {
@@ -63,7 +311,7 @@ describe("electricity data semantics", () => {
       { ...day, points: [{ ...first, end: second.end }, second, ...rest] },
       { ...day, sources: [...day.sources, ...day.sources] },
     ];
-    for (const payload of invalid) expect(daySchema.safeParse(payload).success).toBe(false);
+    for (const payload of invalid) expectEquivalent(payload, false);
   });
   it("retains negative prices", () => {
     expect(pointSchema.parse({ ...empty, rcePlnMwh: -100 }).rcePlnMwh).toBe(-100);
