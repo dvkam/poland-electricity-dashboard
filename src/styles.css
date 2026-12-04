@@ -365,6 +365,15 @@ a:focus-visible {
   letter-spacing: 0;
   font-size: 14px;
 }
+.snapshot-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px 16px;
+}
+.snapshot-actions .text-link {
+  white-space: nowrap;
+}
 .snapshot-date {
   margin-left: 10px;
   font-weight: 400;
@@ -1422,10 +1431,6 @@ h2 {
     display: block;
     flex-basis: 100%;
     margin: 0;
-  }
-  .snapshot-heading > .text-link {
-    font-size: 12px;
-    white-space: nowrap;
   }
   .stats-grid {
     gap: 10px;
