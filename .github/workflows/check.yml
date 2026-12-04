@@ -19,8 +19,9 @@ jobs:
       - uses: actions/checkout@v6
       - uses: ocaml/setup-ocaml@v3
         with:
-          ocaml-compiler: 5.5.0
+          ocaml-compiler: 5.5.2
       - run: opam install ./backend --deps-only --with-test --locked --yes
+      - run: opam lint backend/prad_polski.opam backend/prad_polski.opam.locked
       - run: opam exec -- dune build --root backend
       - run: opam exec -- dune runtest --root backend
       - uses: actions/setup-node@v4
@@ -38,3 +39,5 @@ jobs:
         env:
           REPLAY_ONLY: "1"
           PLAYWRIGHT_CHANNEL: chromium
+      - run: opam install ocamlformat.0.30.0 --yes
+      - run: opam exec -- dune build --root backend @fmt

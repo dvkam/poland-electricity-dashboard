@@ -1,4 +1,4 @@
-FROM ocaml/opam:debian-13-ocaml-5.5 AS build
+FROM ocaml/opam:debian-13-ocaml-5.5@sha256:cdabaccf75f1ebf74d1b5e3f3881140693d834b6f22518dace18fbf1e0307f41 AS build
 USER root
 RUN apt-get update && apt-get install -y --no-install-recommends pkg-config libgmp-dev libev-dev ca-certificates curl && rm -rf /var/lib/apt/lists/*
 USER opam
