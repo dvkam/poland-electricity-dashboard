@@ -1,27 +1,27 @@
 import { useLayoutEffect, useRef } from "react";
 import { reveal } from "./triggerMotion";
-import type { TriggerPoint } from "./triggerMotion";
+import { CommandLink } from "./CommandLink";
+import type { Dispatch, ViewState } from "./commands";
 import { ArrowUpRight, Database, X } from "lucide-react";
 import { fullTime, intervalLabel, generationIntervalLabel } from "./data";
-import type { Day, Point, SourceId } from "./data";
-export type EvidenceRequest = { source: SourceId | null; origin: TriggerPoint };
+import type { Day, Point } from "./data";
 export function Evidence({
   request,
   day,
   point,
-  onClose,
+  dispatch,
 }: {
-  request: EvidenceRequest | null;
+  request: ViewState["evidence"];
   day: Day | null;
   point: Point | undefined;
-  onClose: () => void;
+  dispatch: Dispatch;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const focus = request?.source;
   useLayoutEffect(() => {
     const element = dialog.current;
-    if (request && element && !element.open) {
-      element.showModal();
+    if (request && element) {
+      if (!element.open) element.showModal();
       if (focus) {
         const card = element.querySelector<HTMLElement>(`[data-source="${focus}"]`);
         card?.focus({ preventScroll: true });
@@ -34,7 +34,11 @@ export function Evidence({
     <dialog
       className="evidence-dialog"
       ref={dialog}
-      onCancel={onClose}
+      data-command="evidence.close"
+      onCancel={(event) => {
+        event.preventDefault();
+        dispatch({ type: "evidence.close" });
+      }}
       aria-labelledby="evidence-title"
     >
       <div className="dialog-heading">
@@ -45,7 +49,8 @@ export function Evidence({
         <button
           type="button"
           className="icon-button"
-          onClick={onClose}
+          data-command="evidence.close"
+          onClick={() => dispatch({ type: "evidence.close" })}
           aria-label="Zamknij panel źródeł"
         >
           <X size={22} />
@@ -79,14 +84,15 @@ export function Evidence({
             <div className="source-title">
               <Database size={18} />
               <h3>{source.name}</h3>
-              <a
+              <CommandLink
                 href={source.url}
-                target="_blank"
-                rel="noreferrer"
-                aria-label={`Otwórz źródło: ${source.name}`}
+                external
+                label={`Otwórz źródło: ${source.name}`}
+                command={{ type: "source.open", source: source.id, link: "provider" }}
+                dispatch={dispatch}
               >
                 <ArrowUpRight size={18} />
-              </a>
+              </CommandLink>
             </div>
             <p>{source.note}</p>
             <dl>
@@ -110,14 +116,15 @@ export function Evidence({
               </div>
             </dl>
             {source.error && <p className="source-error">{source.error}</p>}
-            <a
+            <CommandLink
               className="text-link source-endpoint"
               href={source.endpoint}
-              target="_blank"
-              rel="noreferrer"
+              external
+              command={{ type: "source.open", source: source.id, link: "endpoint" }}
+              dispatch={dispatch}
             >
               Zobacz odpowiedź API <ArrowUpRight size={13} />
-            </a>
+            </CommandLink>
           </article>
         ))}
         {!day && <p>Informacje o pobraniach pojawią się po załadowaniu dnia.</p>}

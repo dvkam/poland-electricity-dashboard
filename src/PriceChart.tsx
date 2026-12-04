@@ -1,4 +1,5 @@
-import type { TriggerClick } from "./triggerMotion";
+import { triggerPoint } from "./triggerMotion";
+import type { Dispatch } from "./commands";
 import { ArrowUpRight } from "lucide-react";
 import { useChartWidth } from "./useChartWidth";
 import { numberLabel, timeLabel } from "./data";
@@ -6,13 +7,11 @@ import type { Day } from "./data";
 export function PriceChart({
   day,
   selected,
-  onSelect,
-  onEvidence,
+  dispatch,
 }: {
   day: Day;
   selected: number;
-  onSelect: (index: number) => void;
-  onEvidence: (event: TriggerClick) => void;
+  dispatch: Dispatch;
 }) {
   const valid = day.points.flatMap((point) => (point.rcePlnMwh === null ? [] : [point.rcePlnMwh]));
   const min = valid.length ? Math.min(...valid) : null;
@@ -35,7 +34,10 @@ export function PriceChart({
           type="button"
           className="icon-button"
           aria-label="Źródło i definicja RCE"
-          onClick={onEvidence}
+          data-command="evidence.open"
+          onClick={(event) =>
+            dispatch({ type: "evidence.open", source: "prices" }, { origin: triggerPoint(event) })
+          }
         >
           <ArrowUpRight size={19} />
         </button>
@@ -57,10 +59,14 @@ export function PriceChart({
         viewBox={`0 0 ${width} 169`}
         role="img"
         aria-label="Rynkowa Cena Energii dla wybranego dnia"
+        data-command="interval.select"
         onPointerMove={(event) => {
           const box = event.currentTarget.getBoundingClientRect();
           const x = ((event.clientX - box.left) / box.width) * width;
-          onSelect(Math.max(0, Math.min(day.points.length - 1, Math.floor((x - 38) / step))));
+          dispatch({
+            type: "interval.select",
+            index: Math.max(0, Math.min(day.points.length - 1, Math.floor((x - 38) / step))),
+          });
         }}
       >
         <line x1="38" x2={width - 12} y1={y(0)} y2={y(0)} stroke="#dce2e8" />

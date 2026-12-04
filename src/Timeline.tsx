@@ -1,25 +1,25 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { useLayoutEffect } from "react";
 import { reveal, triggerPoint } from "./triggerMotion";
-import type { TriggerClick, TriggerPoint } from "./triggerMotion";
+import type { Dispatch, ViewState } from "./commands";
 import { ChartNoAxesCombined } from "lucide-react";
 import { useChartWidth } from "./useChartWidth";
 import { fuels, generationIntervalLabel, numberLabel, timeLabel } from "./data";
 import type { Day } from "./data";
 
-type Props = { day: Day; selected: number; onSelect: (index: number) => void };
-export function Timeline({ day, selected, onSelect }: Props) {
-  const [view, setView] = useState<"mix" | "demand">("mix");
+type Props = {
+  day: Day;
+  selected: number;
+  view: ViewState["view"];
+  origin: ViewState["origins"]["timeline"];
+  dispatch: Dispatch;
+};
+export function Timeline({ day, selected, view, origin, dispatch }: Props) {
   const points = day.points;
   const chosen = points[selected];
   const { ref, width } = useChartWidth<HTMLDivElement>(900);
-  const origin = useRef<TriggerPoint>(null);
-  function changeView(event: TriggerClick, next: typeof view) {
-    origin.current = triggerPoint(event);
-    setView(next);
-  }
   useLayoutEffect(() => {
-    if (ref.current) reveal(ref.current, origin.current);
-  }, [ref, view]);
+    if (ref.current) reveal(ref.current, origin ?? null);
+  }, [ref, view, origin]);
   const height = 252;
   const left = 46;
   const right = 14;
@@ -60,14 +60,20 @@ export function Timeline({ day, selected, onSelect }: Props) {
           <button
             type="button"
             aria-pressed={view === "mix"}
-            onClick={(event) => changeView(event, "mix")}
+            data-command="timeline.view"
+            onClick={(event) =>
+              dispatch({ type: "timeline.view", view: "mix" }, { origin: triggerPoint(event) })
+            }
           >
             Miks produkcji
           </button>
           <button
             type="button"
             aria-pressed={view === "demand"}
-            onClick={(event) => changeView(event, "demand")}
+            data-command="timeline.view"
+            onClick={(event) =>
+              dispatch({ type: "timeline.view", view: "demand" }, { origin: triggerPoint(event) })
+            }
           >
             Zapotrzebowanie
           </button>
@@ -79,10 +85,14 @@ export function Timeline({ day, selected, onSelect }: Props) {
           viewBox={`0 0 ${width} ${height}`}
           role="img"
           aria-label="Wykres produkcji i zapotrzebowania. Wybierz kwadrans suwakiem poniżej."
+          data-command="interval.select"
           onPointerMove={(event) => {
             const bounds = event.currentTarget.getBoundingClientRect();
             const x = ((event.clientX - bounds.left) / bounds.width) * width;
-            onSelect(Math.min(points.length - 1, Math.max(0, Math.floor((x - left) / step))));
+            dispatch({
+              type: "interval.select",
+              index: Math.min(points.length - 1, Math.max(0, Math.floor((x - left) / step))),
+            });
           }}
         >
           <defs>
@@ -185,7 +195,10 @@ export function Timeline({ day, selected, onSelect }: Props) {
         min={0}
         max={points.length - 1}
         value={selected}
-        onChange={(event) => onSelect(Number(event.target.value))}
+        data-command="interval.select"
+        onChange={(event) =>
+          dispatch({ type: "interval.select", index: Number(event.target.value) })
+        }
         aria-valuetext={
           chosen ? timeLabel(chosen.start) + " " + new Date(chosen.start).toISOString() : ""
         }

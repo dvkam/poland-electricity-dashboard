@@ -1,4 +1,4 @@
-import { useCallback, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   Activity,
   ArrowDownToLine,
@@ -16,16 +16,19 @@ import {
   Zap,
 } from "lucide-react";
 import { reveal, triggerPoint } from "./triggerMotion";
-import type { TriggerClick, TriggerPoint } from "./triggerMotion";
+import type { TriggerClick } from "./triggerMotion";
 import { downloadCsv } from "./exportDay";
 import { Evidence } from "./Evidence";
-import type { EvidenceRequest } from "./Evidence";
-import { DailySummary } from "./DailySummary";
+import { CommandLink } from "./CommandLink";
+import { commandSchema, disclosureIds, initialView, navigation, reduceView } from "./commands";
+import type { CommandResult, Dispatch, ViewState } from "./commands";
+import { DailySummary, summarize } from "./DailySummary";
 import { FlowMap } from "./FlowMap";
 import { Timeline } from "./Timeline";
 import { PriceChart } from "./PriceChart";
 import { useDay } from "./useDay";
 import { useDashboardDay } from "./useDashboardDay";
+import { useDashboardApi } from "./useDashboardApi";
 import {
   dateLabel,
   fullTime,
@@ -64,6 +67,7 @@ function Stat({
     <button
       type="button"
       className={`stat panel ${accent ? "stat-renewable" : ""}`}
+      data-command="evidence.open"
       onClick={onClick}
     >
       <span className="stat-heading">
@@ -121,13 +125,19 @@ function Mix({ point }: { point: Point | undefined }) {
     </section>
   );
 }
-function TariffCard() {
-  const [tariff, setTariff] = useState<Tariff | null>(null);
+function TariffCard({
+  tariff,
+  origin,
+  dispatch,
+}: {
+  tariff: ViewState["tariff"];
+  origin: ViewState["origins"]["tariff"];
+  dispatch: Dispatch;
+}) {
   const panel = useRef<HTMLDivElement>(null);
-  const origin = useRef<TriggerPoint>(null);
   useLayoutEffect(() => {
-    if (tariff && panel.current) reveal(panel.current, origin.current);
-  }, [tariff]);
+    if (tariff && panel.current) reveal(panel.current, origin ?? null);
+  }, [tariff, origin]);
   const copy = tariff ? tariffCopy[tariff] : null;
   const choices: { key: Tariff; label: string }[] = [
     { key: "G11", label: "Stała · G11" },
@@ -155,10 +165,13 @@ function TariffCard() {
             type="button"
             key={choice.key}
             aria-pressed={tariff === choice.key}
-            onClick={(event) => {
-              origin.current = triggerPoint(event);
-              setTariff(choice.key);
-            }}
+            data-command="tariff.select"
+            onClick={(event) =>
+              dispatch(
+                { type: "tariff.select", tariff: choice.key },
+                { origin: triggerPoint(event) },
+              )
+            }
           >
             {choice.label}
           </button>
@@ -178,7 +191,7 @@ function TariffCard() {
     </section>
   );
 }
-function Guidance({ point }: { point: Point | undefined }) {
+function Guidance({ point, dispatch }: { point: Point | undefined; dispatch: Dispatch }) {
   const advice = point?.guidance;
   const labels = [
     "Zalecane korzystanie",
@@ -197,22 +210,47 @@ function Guidance({ point }: { point: Point | undefined }) {
         </b>
         <span>Energetyczny Kompas PSE · wskazanie dla systemu, nie obietnica oszczędności</span>
       </div>
-      <a
-        href="https://www.energetycznykompas.pl/"
-        target="_blank"
-        rel="noreferrer"
-        aria-label="Otwórz Energetyczny Kompas PSE"
+      <CommandLink
+        href={navigation.compass}
+        external
+        label="Otwórz Energetyczny Kompas PSE"
+        command={{ type: "navigate", to: "compass" }}
+        dispatch={dispatch}
       >
         <ArrowUpRight size={20} />
-      </a>
+      </CommandLink>
     </div>
   );
 }
 export function App() {
-  const { date, now, selectDate } = useDashboardDay();
+  const { date, now, selectDate, getPendingDate } = useDashboardDay();
   const [selection, setSelection] = useState<{ date: string; index: number } | null>(null);
-  const [sourceRequest, setSourceRequest] = useState<EvidenceRequest | null>(null);
+  const [presentation, setPresentation] = useState({ date, ui: initialView });
+  const { ui } = presentation;
   const { data, error, loading, refresh } = useDay(date);
+  const summary = useMemo(() => (data ? summarize(data.points, now) : null), [data, now]);
+  const availableDisclosures = useMemo(
+    () => ({
+      borders: summary !== null,
+      coverage: summary !== null,
+      solar: (summary?.peaks.length ?? 0) > 1,
+      renewables: (summary?.contributors.length ?? 0) > 1,
+      prices: (summary?.minima.length ?? 0) > 1,
+    }),
+    [summary],
+  );
+  if (presentation.date !== date) {
+    setPresentation({ date, ui: { ...initialView, evidence: ui.evidence } });
+  } else {
+    const unavailable = disclosureIds.filter(
+      (id) => ui.disclosures[id] && !availableDisclosures[id],
+    );
+    if (unavailable.length) {
+      const disclosures = { ...ui.disclosures };
+      for (const id of unavailable) disclosures[id] = false;
+      setPresentation({ date, ui: { ...ui, disclosures } });
+    }
+  }
   const latest = data ? latestIndex(data.points, now) : null;
   const selected = data
     ? Math.min(
@@ -223,24 +261,127 @@ export function App() {
   const point = data?.points[selected];
   const latestPoint = latest === null ? undefined : data?.points[latest];
   const status = observationState(latestPoint, date, now);
-  const selectInterval = useCallback((index: number) => setSelection({ date, index }), [date]);
-  function changeDate(value: string) {
-    if (!value || value < "2024-06-14" || value > today()) return;
-    selectDate(value);
-    setSelection(null);
-  }
-  function evidence(event: TriggerClick, source: SourceId | null = null) {
-    setSourceRequest({ source, origin: triggerPoint(event) });
+  const dispatch = useCallback<Dispatch>(
+    (input, options) => {
+      const parsed = commandSchema.safeParse(input);
+      if (!parsed.success) return { ok: false, error: "Invalid dashboard command" };
+      const action = parsed.data;
+      function changeDate(value: string): CommandResult {
+        if (value < "2024-06-14" || value > today()) {
+          return { ok: false, error: "Date is outside the available range" };
+        }
+        selectDate(value);
+        setSelection(null);
+        return { ok: true };
+      }
+      switch (action.type) {
+        case "date.set":
+          return changeDate(action.date);
+        case "date.previous":
+          return changeDate(shiftDate(getPendingDate(), -1));
+        case "date.next":
+          return changeDate(shiftDate(getPendingDate(), 1));
+        case "date.today":
+          return changeDate(today());
+        case "day.refresh":
+          if (loading) return { ok: false, error: "Day data is already loading" };
+          refresh();
+          break;
+        case "day.retry":
+          if (!error) return { ok: false, error: "There is no failed request to retry" };
+          refresh();
+          break;
+        case "interval.select":
+          if (!data || action.index >= data.points.length) {
+            return { ok: false, error: "Quarter is outside the loaded day" };
+          }
+          setSelection({ date, index: action.index });
+          if (action.focus) {
+            document
+              .getElementById(action.focus === "timeline" ? "timeline-slider" : "price-heading")
+              ?.focus();
+          }
+          break;
+        case "interval.latest":
+          if (latest === null) return { ok: false, error: "No latest measurement" };
+          setSelection(null);
+          break;
+        case "csv.download":
+          if (!data) return { ok: false, error: "No loaded day to export" };
+          downloadCsv(data);
+          break;
+        case "navigate": {
+          const href = navigation[action.to];
+          if (action.to === "compass" || action.newTab) window.open(href, "_blank", "noreferrer");
+          else window.location.assign(href);
+          break;
+        }
+        case "source.open": {
+          const source = data?.sources.find((entry) => entry.id === action.source);
+          if (!source) return { ok: false, error: "Source is not available" };
+          const href = action.link === "provider" ? source.url : source.endpoint;
+          if (!/^https?:\/\//i.test(href)) return { ok: false, error: "Unsupported source URL" };
+          window.open(href, "_blank", "noreferrer");
+          break;
+        }
+        case "disclosure.set":
+        case "timeline.view":
+        case "tariff.select":
+        case "evidence.open":
+        case "evidence.close":
+          if (action.type === "disclosure.set" && !availableDisclosures[action.id]) {
+            return { ok: false, error: "Disclosure is not available" };
+          }
+          setPresentation((state) => ({
+            ...state,
+            ui: reduceView(state.ui, action, options?.origin ?? null),
+          }));
+      }
+      return { ok: true };
+    },
+    [availableDisclosures, data, date, error, getPendingDate, latest, loading, refresh, selectDate],
+  );
+  const followingLatest = selection?.date !== date;
+  const snapshot = useMemo(
+    () => ({
+      date,
+      loading,
+      error,
+      intervalCount: data?.points.length ?? 0,
+      selectedInterval: data ? selected : null,
+      latestInterval: latest,
+      followingLatest,
+      view: ui.view,
+      tariff: ui.tariff,
+      disclosures: ui.disclosures,
+      evidence: ui.evidence && { source: ui.evidence.source },
+    }),
+    [data, date, error, followingLatest, latest, loading, selected, ui],
+  );
+  useDashboardApi(dispatch, snapshot);
+  function evidence(event: TriggerClick, source?: SourceId) {
+    dispatch({ type: "evidence.open", source }, { origin: triggerPoint(event) });
   }
   const sourceIssues = data?.sources.filter((source) => source.error);
   return (
     <>
-      <a className="skip-link" href="#main">
+      <CommandLink
+        className="skip-link"
+        href={navigation.overview}
+        command={{ type: "navigate", to: "overview" }}
+        dispatch={dispatch}
+      >
         Przejdź do treści
-      </a>
+      </CommandLink>
       <header className="site-header">
         <div className="header-inner">
-          <a className="brand" href="/" aria-label="Prąd Polski — strona główna">
+          <CommandLink
+            className="brand"
+            href={navigation.home}
+            label="Prąd Polski — strona główna"
+            command={{ type: "navigate", to: "home" }}
+            dispatch={dispatch}
+          >
             <span className="brand-mark">
               <Zap size={25} strokeWidth={2.5} />
             </span>
@@ -248,13 +389,24 @@ export function App() {
               prąd<span className="brand-period">.</span>
               <small>POLSKI</small>
             </span>
-          </a>
+          </CommandLink>
           <nav aria-label="Nawigacja główna">
-            <a className="nav-active" href="#main">
+            <CommandLink
+              className="nav-active"
+              href={navigation.overview}
+              command={{ type: "navigate", to: "overview" }}
+              dispatch={dispatch}
+            >
               Przegląd
-            </a>
-            <a href="#stories-heading">Dzisiaj w energetyce</a>
-            <button type="button" onClick={(event) => evidence(event)}>
+            </CommandLink>
+            <CommandLink
+              href={navigation.stories}
+              command={{ type: "navigate", to: "stories" }}
+              dispatch={dispatch}
+            >
+              Dzisiaj w energetyce
+            </CommandLink>
+            <button type="button" data-command="evidence.open" onClick={(event) => evidence(event)}>
               Dane i metodologia <ArrowUpRight size={14} />
             </button>
           </nav>
@@ -280,7 +432,8 @@ export function App() {
                 type="button"
                 className="icon-button"
                 disabled={date <= "2024-06-14"}
-                onClick={() => changeDate(shiftDate(date, -1))}
+                data-command="date.previous"
+                onClick={() => dispatch({ type: "date.previous" })}
                 aria-label="Poprzedni dzień"
               >
                 <ChevronLeft size={18} />
@@ -295,13 +448,15 @@ export function App() {
                 min="2024-06-14"
                 max={today()}
                 value={date}
-                onChange={(event) => changeDate(event.target.value)}
+                data-command="date.set"
+                onChange={(event) => dispatch({ type: "date.set", date: event.target.value })}
               />
               <button
                 type="button"
                 className="icon-button"
                 disabled={date >= today()}
-                onClick={() => changeDate(shiftDate(date, 1))}
+                data-command="date.next"
+                onClick={() => dispatch({ type: "date.next" })}
                 aria-label="Następny dzień"
               >
                 <ChevronRight size={18} />
@@ -310,10 +465,8 @@ export function App() {
             <button
               type="button"
               className="today-button"
-              onClick={() => {
-                changeDate(today());
-                setSelection(null);
-              }}
+              data-command="date.today"
+              onClick={() => dispatch({ type: "date.today" })}
             >
               Dzisiaj
             </button>
@@ -331,7 +484,13 @@ export function App() {
               </span>
             )}
           </div>
-          <button type="button" className="refresh-button" disabled={loading} onClick={refresh}>
+          <button
+            type="button"
+            className="refresh-button"
+            disabled={loading}
+            data-command="day.refresh"
+            onClick={() => dispatch({ type: "day.refresh" })}
+          >
             <RefreshCw size={14} className={loading ? "spin" : ""} />
             {loading ? "Odświeżanie…" : "Odśwież"}
             <span>co 5 min</span>
@@ -341,7 +500,11 @@ export function App() {
           <div className="error-banner" role="alert">
             <b>Nie udało się odświeżyć danych.</b> {error}
             {data && " Widoczny jest poprzedni zapis dla tego dnia."}
-            <button type="button" onClick={refresh}>
+            <button
+              type="button"
+              data-command="day.retry"
+              onClick={() => dispatch({ type: "day.retry" })}
+            >
               Spróbuj ponownie <ArrowRight size={15} />
             </button>
           </div>
@@ -350,7 +513,7 @@ export function App() {
           <div className="warning-banner" role="status">
             {sourceIssues.length} z 4 źródeł zgłasza problem pobierania lub zapisu. Brakujące
             pomiary pozostają puste.
-            <button type="button" onClick={(event) => evidence(event)}>
+            <button type="button" data-command="evidence.open" onClick={(event) => evidence(event)}>
               Sprawdź źródła <ArrowUpRight size={14} />
             </button>
           </div>
@@ -376,7 +539,8 @@ export function App() {
                 type="button"
                 className="text-link"
                 disabled={latest === null}
-                onClick={() => setSelection(null)}
+                data-command="interval.latest"
+                onClick={() => dispatch({ type: "interval.latest" })}
               >
                 Ostatni pomiar <ArrowRight size={14} />
               </button>
@@ -434,19 +598,28 @@ export function App() {
               />
             </div>
             <div className="primary-grid">
-              <Timeline day={data} selected={selected} onSelect={selectInterval} />
-              <FlowMap point={point} onEvidence={(event) => evidence(event, "flows")} />
-            </div>
-            <Guidance point={point} />
-            <DailySummary key={data.date} day={data} now={now} onSelect={selectInterval} />
-            <div className="secondary-grid">
-              <PriceChart
+              <Timeline
                 day={data}
                 selected={selected}
-                onSelect={selectInterval}
-                onEvidence={(event) => evidence(event, "prices")}
+                view={ui.view}
+                origin={ui.origins.timeline}
+                dispatch={dispatch}
               />
-              <TariffCard />
+              <FlowMap point={point} ui={ui} dispatch={dispatch} />
+            </div>
+            <Guidance point={point} dispatch={dispatch} />
+            {summary && (
+              <DailySummary
+                key={data.date}
+                day={data}
+                summary={summary}
+                ui={ui}
+                dispatch={dispatch}
+              />
+            )}
+            <div className="secondary-grid">
+              <PriceChart day={data} selected={selected} dispatch={dispatch} />
+              <TariffCard tariff={ui.tariff} origin={ui.origins.tariff} dispatch={dispatch} />
             </div>
             <Mix point={point} />
             <div className="data-bar">
@@ -457,10 +630,20 @@ export function App() {
                   <small>PSE · Energy-Charts / Fraunhofer ISE · ENTSO-E</small>
                 </span>
               </div>
-              <button type="button" className="secondary-button" onClick={() => downloadCsv(data)}>
+              <button
+                type="button"
+                className="secondary-button"
+                data-command="csv.download"
+                onClick={() => dispatch({ type: "csv.download" })}
+              >
                 <ArrowDownToLine size={16} /> Pobierz CSV ze szczegółami
               </button>
-              <button type="button" className="text-link" onClick={(event) => evidence(event)}>
+              <button
+                type="button"
+                className="text-link"
+                data-command="evidence.open"
+                onClick={(event) => evidence(event)}
+              >
                 Sprawdź metodologię <ArrowUpRight size={15} />
               </button>
             </div>
@@ -473,12 +656,7 @@ export function App() {
         </span>
         <span>Niezależny projekt · Dane wstępne · Czas: Europe/Warsaw</span>
       </footer>
-      <Evidence
-        request={sourceRequest}
-        day={data}
-        point={point}
-        onClose={() => setSourceRequest(null)}
-      />
+      <Evidence request={ui.evidence} day={data} point={point} dispatch={dispatch} />
     </>
   );
 }
