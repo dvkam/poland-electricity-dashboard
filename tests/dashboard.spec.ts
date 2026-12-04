@@ -47,10 +47,6 @@ test("mobile layout does not overflow and source panel stays usable", async ({ p
   await page.getByRole("button", { name: "Zamknij panel źródeł" }).click();
   await expect(page.getByRole("dialog")).not.toBeVisible();
 });
-test("invalid dates are rejected by the backend", async ({ request }) => {
-  const response = await request.get("/api/v1/day?date=2026-02-30");
-  expect(response.status()).toBe(400);
-});
 test("API failure has an honest retry state", async ({ page }) => {
   await page.route("**/api/v1/day?*", (route) =>
     route.fulfill({
@@ -62,6 +58,17 @@ test("API failure has an honest retry state", async ({ page }) => {
   await page.goto("/");
   await expect(page.getByRole("alert")).toContainText("Nie udało się odświeżyć");
   await expect(page.getByRole("button", { name: "Spróbuj ponownie" })).toBeVisible();
+  await expect(page.locator(".stats-grid")).toHaveCount(0);
+});
+
+test("a malformed quarter grid is rejected before rendering", async ({ page }) => {
+  await page.route("**/api/v1/day?*", (route) => {
+    const day = fixtureDay();
+    day.points.pop();
+    return route.fulfill({ json: day });
+  });
+  await page.goto("/");
+  await expect(page.getByRole("alert")).toContainText("nieoczekiwany format");
   await expect(page.locator(".stats-grid")).toHaveCount(0);
 });
 

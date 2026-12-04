@@ -70,3 +70,17 @@ test("keyboard and reduced-motion users can open and close immediately", async (
   await page.keyboard.press("Escape");
   await expect(trigger).toBeFocused();
 });
+
+test("rapid activation leaves the disclosure in the last requested state", async ({ page }) => {
+  const disclosure = page.locator(".summary-coverage");
+  const summary = disclosure.locator("summary");
+  await summary.click();
+  await expect(disclosure.locator(".coverage-grid")).toBeVisible();
+  await summary.dblclick();
+  await expect(disclosure.locator(".coverage-grid")).toBeVisible();
+  await summary.press("Space");
+  await expect(disclosure.locator(".coverage-grid")).toHaveCount(0);
+  await summary.press("Space");
+  await expect(disclosure.locator(".coverage-grid")).toBeVisible();
+  await expect(disclosure.locator(":scope > div")).not.toHaveAttribute("style", /transform-origin/);
+});
