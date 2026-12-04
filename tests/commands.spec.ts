@@ -269,7 +269,7 @@ test("evidence, downloads and navigation share browser-visible effects", async (
       machine,
     );
     const overview = page.getByRole("link", { name: "Przegląd" });
-    const tab = page.waitForEvent("popup");
+    const tab = page.context().waitForEvent("page");
     if (machine) await drive(page, { type: "navigate", to: "overview", newTab: true });
     else await overview.click({ button: "middle" });
     const opened = await tab;
