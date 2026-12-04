@@ -108,7 +108,8 @@ let () = Lwt_main.run (
   Lwt_io.establish_server_with_client_address ~fd:socket addr respond >>= fun server ->
   Lwt.finalize (fun () ->
     let port = match Lwt_unix.getsockname socket with Unix.ADDR_INET (_, port) -> port | _ -> assert false in
-    let fetch path = Store.request (Printf.sprintf "http://127.0.0.1:%d%s" port path) in
+    let fetch path = Lwt_unix.with_timeout 5. (fun () ->
+      Store.request (Printf.sprintf "http://127.0.0.1:%d%s" port path)) in
     let expected = Yojson.Safe.from_string json in
     fetch "/redirect" >>= fun payload ->
     assert (payload = expected);

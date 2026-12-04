@@ -103,16 +103,15 @@ let request url =
   Lwt.finalize (fun () ->
     let stderr = Lwt_io.read process#stderr in
     let body = Buffer.create 4096 in
+    let chunk = Bytes.create 65536 in
     let rec read_body remaining =
-      let count = min 65536 (remaining + 1) in
-      Lwt_io.read ~count process#stdout >>= fun chunk ->
-      let length = String.length chunk in
-      if length > remaining then
+      Lwt_io.read_into process#stdout chunk 0 (min (Bytes.length chunk) (remaining + 1)) >>= function
+      | 0 -> Lwt.return_unit
+      | length when length > remaining ->
         Lwt.fail (Source_error "Odpowiedź źródła przekroczyła limit rozmiaru.")
-      else begin
-        Buffer.add_string body chunk;
-        if length < count then Lwt.return_unit else read_body (remaining - length)
-      end in
+      | length ->
+          Buffer.add_subbytes body chunk 0 length;
+          read_body (remaining - length) in
     read_body max_body_bytes >>= fun () ->
     stderr >>= fun stderr ->
     process#status >>= function
