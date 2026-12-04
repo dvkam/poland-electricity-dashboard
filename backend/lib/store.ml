@@ -95,20 +95,33 @@ let persist persist_fn payload fetched_at =
     Some "Dane pobrano, ale nie udało się zapisać lokalnej kopii."
 
 let request url =
-  let argv = [| "curl"; "--silent"; "--show-error"; "--location";
-    "--write-out"; "\n%{http_code} %header{retry-after}";
-    "--max-time"; "25"; "--connect-timeout"; "8"; "--max-filesize"; "8000000"; url |] in
+  let max_body_bytes = 8_000_000 in
+  let argv = [| "curl"; "--silent"; "--show-error"; "--location"; "--compressed";
+    "--write-out"; "%{stderr}\n%{http_code} %header{retry-after}";
+    "--max-time"; "25"; "--connect-timeout"; "8"; "--max-filesize"; string_of_int max_body_bytes; url |] in
   let process = Lwt_process.open_process_full ("curl", argv) in
   Lwt.finalize (fun () ->
-    Lwt.both (Lwt_io.read process#stdout) (Lwt_io.read process#stderr) >>= fun (body, stderr) ->
+    let stderr = Lwt_io.read process#stderr in
+    let body = Buffer.create 4096 in
+    let chunk = Bytes.create 65536 in
+    let rec read_body remaining =
+      Lwt_io.read_into process#stdout chunk 0 (min (Bytes.length chunk) (remaining + 1)) >>= function
+      | 0 -> Lwt.return_unit
+      | length when length > remaining ->
+        Lwt.fail (Source_error "Odpowiedź źródła przekroczyła limit rozmiaru.")
+      | length ->
+          Buffer.add_subbytes body chunk 0 length;
+          read_body (remaining - length) in
+    read_body max_body_bytes >>= fun () ->
+    stderr >>= fun stderr ->
     process#status >>= function
     | Unix.WEXITED 0 ->
-        let split = String.rindex body '\n' in
-        let status = int_of_string (String.sub body (split + 1) 3) in
-        let retry = String.sub body (split + 5) (String.length body - split - 5) in
+        let split = String.rindex stderr '\n' in
+        let status = int_of_string (String.sub stderr (split + 1) 3) in
+        let retry = String.sub stderr (split + 5) (String.length stderr - split - 5) in
         (match status, retry_time ~now:(Unix.gettimeofday ()) retry with
         | (429 | 503), Some until -> Lwt.fail (Retry_after (status, until))
-        | _ -> Lwt.return (decode_response status (String.sub body 0 split)))
+        | _ -> Lwt.return (decode_response status (Buffer.contents body)))
     | _ ->
         prerr_endline ("Source transport failed: " ^ url ^ " " ^ stderr);
         Lwt.fail (Source_error "Nie udało się połączyć ze źródłem (sieć lub limit czasu)."))
