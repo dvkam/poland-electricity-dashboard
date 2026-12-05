@@ -1,5 +1,8 @@
 name: Checks
-on: [push, pull_request]
+on:
+  pull_request:
+  push:
+    branches: [master, main]
 permissions:
   contents: read
 jobs:
@@ -7,12 +10,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
-      - uses: actions/setup-node@v4
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v6
         with:
-          node-version: 24
-          cache: npm
-      - run: npm ci
-      - run: npm run check
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm run check
   backend:
     runs-on: ubuntu-latest
     steps:
@@ -24,18 +28,19 @@ jobs:
       - run: opam lint backend/prad_polski.opam backend/prad_polski.opam.locked
       - run: opam exec -- dune build --root backend
       - run: opam exec -- dune runtest --root backend
-      - uses: actions/setup-node@v4
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v6
         with:
-          node-version: 24
-          cache: npm
-      - run: npm ci
-      - run: npx playwright install --with-deps chromium
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec playwright install --with-deps chromium
       - run: opam exec -- dune build --root backend test/replay_day.exe
       - name: Compare the complete API day with the provider fixtures
         run: |
           backend/_build/default/test/replay_day.exe 2026-10-25 tests/source-records > "$RUNNER_TEMP/dashboard-day.json"
           python3 tests/verify_source.py "$RUNNER_TEMP/dashboard-day.json" tests/source-records
-      - run: npx playwright test tests/dashboard.spec.ts tests/source-numbers.spec.ts tests/daily-summary.spec.ts tests/refresh.spec.ts tests/triggers.spec.ts tests/commands.spec.ts
+      - run: pnpm run test:e2e tests/dashboard.spec.ts tests/source-numbers.spec.ts tests/daily-summary.spec.ts tests/refresh.spec.ts tests/triggers.spec.ts tests/commands.spec.ts
         env:
           REPLAY_ONLY: "1"
           PLAYWRIGHT_CHANNEL: chromium

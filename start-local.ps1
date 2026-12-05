@@ -2,10 +2,13 @@ param([string]$Distribution = 'Ubuntu-24.04')
 $ErrorActionPreference = 'Stop'
 $project = $PSScriptRoot
 $bundledNode = Join-Path $env:USERPROFILE '.cache\codex-runtimes\codex-primary-runtime\dependencies\node\bin\node.exe'
-$node = if ($env:NODE_BIN) { $env:NODE_BIN } elseif (Test-Path -LiteralPath $bundledNode) { $bundledNode } else { (Get-Command node.exe -ErrorAction SilentlyContinue).Source }
-if (!$node -or !(Test-Path -LiteralPath $node)) { throw 'Install Node 24+ or set NODE_BIN to its executable.' }
-if ([int](& $node -p 'process.versions.node.split(".")[0]') -lt 24) { throw 'Node 24+ is required.' }
-if (!(Test-Path "$project/node_modules/vite/bin/vite.js")) { throw 'Run npm ci in the project first.' }
+$installedNode = (Get-Command node.exe -ErrorAction SilentlyContinue).Source
+$node = if ($env:NODE_BIN) { $env:NODE_BIN } elseif ($installedNode) { $installedNode } elseif (Test-Path -LiteralPath $bundledNode) { $bundledNode }
+$nodeVersion = (Get-Content -LiteralPath "$project/.nvmrc" -Raw).Trim()
+if (!$node -or !(Test-Path -LiteralPath $node) -or (& $node -p 'process.versions.node') -ne $nodeVersion) {
+  throw "Install Node $nodeVersion or set NODE_BIN to its executable."
+}
+if (!(Test-Path "$project/node_modules/vite/bin/vite.js")) { throw 'Run pnpm install --frozen-lockfile in the project first.' }
 if (!(Test-Path "$project/backend/_build/default/bin/main.exe")) { throw 'Build the OCaml backend in WSL first; see README.md.' }
 $logDir = Join-Path $project '.local-run'
 New-Item -ItemType Directory -Force -Path $logDir | Out-Null
@@ -49,4 +52,3 @@ for ($attempt = 0; $attempt -lt 20; $attempt++) {
   Start-Sleep -Seconds 1
 }
 throw "Startup failed. Inspect logs in $logDir."
-

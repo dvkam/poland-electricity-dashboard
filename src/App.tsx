@@ -224,6 +224,7 @@ function Guidance({ point, dispatch }: { point: Point | undefined; dispatch: Dis
 }
 export function App() {
   const { date, now, selectDate, getPendingDate } = useDashboardDay();
+  const currentDate = today(now);
   const [selection, setSelection] = useState<{ date: string; index: number } | null>(null);
   const [presentation, setPresentation] = useState({ date, ui: initialView });
   const { ui } = presentation;
@@ -446,7 +447,7 @@ export function App() {
                 id="selected-date"
                 type="date"
                 min="2024-06-14"
-                max={today()}
+                max={currentDate}
                 value={date}
                 data-command="date.set"
                 onChange={(event) => dispatch({ type: "date.set", date: event.target.value })}
@@ -454,7 +455,7 @@ export function App() {
               <button
                 type="button"
                 className="icon-button"
-                disabled={date >= today()}
+                disabled={date >= currentDate}
                 data-command="date.next"
                 onClick={() => dispatch({ type: "date.next" })}
                 aria-label="Następny dzień"
