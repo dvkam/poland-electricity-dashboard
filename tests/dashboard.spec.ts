@@ -203,17 +203,20 @@ test("a failed snapshot write keeps the fresh delivery label", async ({ page }) 
   await expect(card).toContainText(source.error);
 });
 
-async function expectChartTicksInside(svg: Locator) {
+async function expectChartTicksInside(svg: Locator, yAxisUnit?: string) {
   await expect
     .poll(() =>
-      svg.evaluate((element) => {
+      svg.evaluate((element, unit) => {
         if (!(element instanceof SVGSVGElement)) return ["not an SVG"];
         const view = element.viewBox.baseVal;
         const labels = Array.from(element.querySelectorAll<SVGTextElement>(".axis-label"));
         const failures: string[] = [];
         const hours: DOMRect[] = [];
+        let unitBox: DOMRect | undefined;
+        let topTick: DOMRect | undefined;
         for (const label of labels) {
           const box = label.getBBox();
+          const text = label.textContent?.trim() ?? "";
           if (
             box.x < 0 ||
             box.y < 0 ||
@@ -222,7 +225,14 @@ async function expectChartTicksInside(svg: Locator) {
           ) {
             failures.push(`${label.textContent} outside SVG`);
           }
-          if (/^\d\d:\d\d$/.test(label.textContent ?? "")) hours.push(box);
+          if (/^\d\d:\d\d$/.test(text)) hours.push(box);
+          if (text === unit) unitBox = box;
+          if (/^\d+$/.test(text) && (!topTick || box.y < topTick.y)) topTick = box;
+        }
+        if (unit) {
+          if (!unitBox || !topTick) failures.push("missing y-axis unit or tick");
+          else if (unitBox.y + unitBox.height >= topTick.y)
+            failures.push("y-axis unit and top tick overlap or touch");
         }
         if (hours.length < 5) failures.push("missing time ticks");
         for (const [index, box] of hours.entries()) {
@@ -230,7 +240,7 @@ async function expectChartTicksInside(svg: Locator) {
           if (prev && prev.x + prev.width > box.x) failures.push("overlapping time ticks");
         }
         return failures;
-      }),
+      }, yAxisUnit),
     )
     .toEqual([]);
 }
@@ -249,7 +259,7 @@ for (const width of [320, 390]) {
       await expect(price).toHaveCSS("touch-action", "manipulation");
       await expect(timeline).toHaveCSS("touch-action", "manipulation");
       await expectChartTicksInside(price);
-      await expectChartTicksInside(timeline);
+      await expectChartTicksInside(timeline, "GW");
       const bars = price.locator(":scope > rect");
       await expect(bars).toHaveCount(100);
       await bars.first().tap({ force: true });
@@ -274,12 +284,14 @@ for (const width of [320, 390]) {
 test("desktop hover does not commit; click and both keyboards share selection", async ({
   page,
 }) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
   await page.goto("/");
   const price = page.locator(".price-chart");
   const timeline = page.locator(".chart-container svg");
   const priceSlider = page.getByRole("slider", { name: "Kwadrans ceny RCE" });
   const timelineSlider = page.getByRole("slider", { name: "Wybierz kwadrans", exact: true });
   await expect(timelineSlider).toHaveValue("55");
+  await expectChartTicksInside(timeline, "GW");
   await price.locator(".quarter-target").nth(13).hover();
   await timeline.locator(".quarter-target").first().hover();
   await expect(timelineSlider).toHaveValue("55");

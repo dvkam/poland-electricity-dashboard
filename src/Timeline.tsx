@@ -25,7 +25,7 @@ export function Timeline({ day, selected, view, origin, dispatch }: Props) {
   const demandColor = "#df3545";
   const left = 46;
   const right = 14;
-  const top = 18;
+  const top = 30;
   const bottom = 29;
   const plotWidth = width - left - right;
   const plotHeight = height - top - bottom;
@@ -105,7 +105,7 @@ export function Timeline({ day, selected, view, origin, dispatch }: Props) {
               </g>
             );
           })}
-          <text x={left - 10} y={12} textAnchor="end" className="axis-label">
+          <text x={left - 10} y={15} textAnchor="end" className="axis-label">
             GW
           </text>
           {view === "mix" &&
