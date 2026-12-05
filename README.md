@@ -37,6 +37,8 @@ api.dispatch({ type: "timeline.view", view: "demand" });
 
 `dispatch` returns `{ ok: true }` or `{ ok: false, error }`. `getState()` reads the committed UI state; use `subscribe(listener)` to wait for later updates, such as a date change or data load. It returns an unsubscribe function. Browser popup and download policies still apply.
 
+**Udostępnij odczyt** (`interval.share`) opens the displayed quarter in a new tab, using the Warsaw date and UTC quarter start. Explicit date and quarter choices are restored with Back and Forward; previewing a quarter on a chart does not change the URL.
+
 ## Verify
 
 Run `pnpm run check` and `opam exec -- dune runtest --root backend`. The [CI workflow](.github/workflows/check.yml) runs fixture-backed browser and source checks without live feeds. To run the full browser suite locally, run `pnpm run test:e2e` with both services started and the replay executable built (`opam exec -- dune build --root backend test/replay_day.exe`). Set `PLAYWRIGHT_CHANNEL=chromium` to use Playwright Chromium instead of installed Edge.

@@ -131,7 +131,7 @@ test("keyboard, chart pointers and summary links share the selected quarter", as
   await drive(page, { type: "interval.select", index: 52 });
   await expect(page.locator(".snapshot-heading")).toHaveText(snapshot, { useInnerText: true });
 
-  for (const chart of await page.locator('svg[data-command="interval.select"]').all()) {
+  for (const chart of await page.locator('svg[data-command="interval.preview"]').all()) {
     await drive(page, { type: "interval.select", index: 47 });
     await chart.hover({ position: { x: 95, y: 50 } });
     await expect(slider).not.toHaveValue("47");
@@ -169,6 +169,216 @@ test("keyboard, chart pointers and summary links share the selected quarter", as
   await drive(page, { type: "interval.latest" });
   await expect(slider).toHaveValue(latest);
   expect((await state(page)).followingLatest).toBe(true);
+});
+
+const autumnDate = "2026-10-25";
+const historicalDate = "2026-10-24";
+const firstAutumnStart = "2026-10-25T00:15:00Z";
+const secondAutumnStart = "2026-10-25T01:15:00Z";
+
+function readingPath(path: string, date: string, start?: string) {
+  return path + "?" + new URLSearchParams(start === undefined ? { date } : { date, start });
+}
+
+for (const path of ["/", "/poland-electricity-dashboard/"]) {
+  test(`shares both instances of the autumn hour from ${path}`, async ({ page, browser }) => {
+    const fresh = await browser.newContext();
+    try {
+      await fresh.route("**/api/v1/day?*", (route) => {
+        const date = new URL(route.request().url()).searchParams.get("date")!;
+        const day = fixtureDay(date);
+        for (const index of [9, 13]) {
+          const point = day.points[index]!;
+          point.generationStart = day.points[index - 1]!.start;
+          point.generationEnd = day.points[index + 2]!.end;
+          point.demandMw = index === 9 ? 19_000 : 23_000;
+          point.flows = [
+            {
+              country: "DE",
+              from: "DE",
+              to: "PL",
+              mw: index * 10,
+              signedImportMw: index * 10,
+              kind: "physical",
+              publishedAt: null,
+            },
+          ];
+        }
+        return route.fulfill({ json: day });
+      });
+      const reopened = await fresh.newPage();
+      await reopened.clock.setFixedTime(new Date("2026-10-26T12:00:00Z"));
+
+      await page.goto(path);
+      for (const [index, start, offset, demand] of [
+        [9, firstAutumnStart, "UTC+2", "19,00"],
+        [13, secondAutumnStart, "UTC+1", "23,00"],
+      ] as const) {
+        await page.getByRole("slider").fill(String(index));
+        const link = page.getByRole("link", { name: "Udostępnij odczyt" });
+        const href = new URL((await link.getAttribute("href"))!);
+        expect(href.pathname).toBe(path);
+        expect([...href.searchParams]).toEqual([
+          ["date", autumnDate],
+          ["start", new Date(start).toISOString()],
+        ]);
+        await reopened.goto(href.href);
+        await expect(reopened.getByLabel("Dzień danych")).toHaveValue(autumnDate);
+        await expect(reopened.getByRole("slider")).toHaveValue(String(index));
+        const quarterLabel = `02:15–02:30 (${offset})`;
+        await expect(reopened.locator(".snapshot-heading")).toContainText(quarterLabel);
+        const hourlyLabel = index === 9 ? "02:00 UTC+2–02:00 UTC+1" : "02:00–03:00 (UTC+1)";
+        await expect(reopened.locator(".interval-label")).toHaveText(
+          `Średnia godzinowa · ${hourlyLabel}`,
+        );
+        await expect(reopened.locator(".stat-value").first()).toContainText(demand);
+        await expect(reopened.locator(".price-selected")).toContainText(`${200 + index},00`);
+        await reopened.getByText("Tabela przepływów na granicach").click();
+        const table = reopened.getByRole("table", { name: `Saldo dla Polski · ${quarterLabel}` });
+        await expect(table.getByRole("row", { name: /Niemcy/ })).toContainText(`+${index * 10}`);
+        await reopened.getByRole("button", { name: "Dane i metodologia" }).click();
+        await expect(reopened.locator(".observation-context")).toContainText(quarterLabel);
+        await expect(reopened.locator(".observation-context")).toContainText(hourlyLabel);
+        await expect(reopened.locator(".observation-context")).toContainText(
+          new Date(start).toISOString(),
+        );
+      }
+    } finally {
+      await fresh.close();
+    }
+  });
+}
+
+test("share links and the share command open the same URL", async ({ page, context }) => {
+  await context.route("**/api/v1/day?*", (route) => route.fulfill({ json: fixtureDay() }));
+  await drive(page, { type: "interval.select", index: 13 });
+  const share = page.getByRole("link", { name: "Udostępnij odczyt" });
+  const url = (await share.getAttribute("href"))!;
+  for (const machine of [false, true]) {
+    await checkPopup(page, share, { type: "interval.share" }, url, machine);
+  }
+});
+
+test("Back and Forward restore exact selections without entries for hydration, repeats or hover", async ({
+  page,
+}) => {
+  const length = () => page.evaluate(() => history.length);
+  const initialLength = await length();
+  const slider = page.getByRole("slider");
+  const first = readingPath("/", autumnDate, firstAutumnStart);
+  await page.goto(first);
+  await expect(slider).toHaveValue("9");
+  await expect(page).toHaveURL(first);
+  expect(await length()).toBe(initialLength + 1);
+
+  await drive(page, { type: "interval.select", index: 9 });
+  for (const chart of await byCommand(page, "interval.preview").all()) {
+    await chart.hover({ position: { x: 95, y: 50 } });
+    await expect(page).toHaveURL(first);
+  }
+  expect(await length()).toBe(initialLength + 1);
+
+  await slider.fill("13");
+  const second = readingPath("/", autumnDate, new Date(secondAutumnStart).toISOString());
+  await expect(page).toHaveURL(second);
+  await drive(page, { type: "interval.select", index: 13 });
+  expect(await length()).toBe(initialLength + 2);
+  await page.goBack();
+  await expect(page).toHaveURL(first);
+  await expect(slider).toHaveValue("9");
+  await page.goForward();
+  await expect(page).toHaveURL(second);
+  await expect(slider).toHaveValue("13");
+});
+
+test("returning to the latest quarter resumes following today across Warsaw midnight", async ({
+  page,
+}) => {
+  await page.clock.install({ time: new Date("2026-10-24T21:59:50Z") });
+  await page.goto("/");
+  const date = page.getByLabel("Dzień danych");
+  const slider = page.getByRole("slider");
+  await expect(date).toHaveValue(historicalDate);
+  await slider.fill("9");
+  await expect(page).toHaveURL(
+    readingPath("/", historicalDate, fixtureDay(historicalDate).points[9]!.start),
+  );
+  await page.getByRole("button", { name: "Ostatni pomiar" }).click();
+  await expect(page).toHaveURL("/");
+  expect((await state(page)).followingLatest).toBe(true);
+  await page.clock.setFixedTime(new Date("2026-10-24T22:00:20Z"));
+  await page.clock.runFor(30_000);
+  await expect(date).toHaveValue(autumnDate);
+  await expect(slider).toHaveAttribute("max", "99");
+  await expect(page).toHaveURL("/");
+});
+
+test("a slider drag previews intermediate quarters and adds one history entry on release", async ({
+  page,
+}) => {
+  const slider = page.getByRole("slider");
+  await slider.fill("9");
+  const first = page.url();
+  const historyLength = await page.evaluate(() => history.length);
+  await slider.scrollIntoViewIfNeeded();
+  const box = (await slider.boundingBox())!;
+  const y = box.y + box.height / 2;
+  await page.mouse.move(box.x + box.width * 0.1, y);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width * 0.5, y, { steps: 5 });
+  await expect(slider).not.toHaveValue("9");
+  const middle = await slider.inputValue();
+  await page.mouse.move(box.x + box.width + 5, y, { steps: 5 });
+  await expect(slider).not.toHaveValue(middle);
+  const final = await slider.inputValue();
+  await expect(page).toHaveURL(first);
+  expect(await page.evaluate(() => history.length)).toBe(historyLength);
+  await page.mouse.up();
+  await expect(page).toHaveURL(
+    readingPath("/", autumnDate, fixtureDay().points[Number(final)]!.start),
+  );
+  expect(await page.evaluate(() => history.length)).toBe(historyLength + 1);
+  await page.goBack();
+  await expect(page).toHaveURL(first);
+  await expect(slider).toHaveValue("9");
+});
+
+test("invalid dates use today; missing, malformed and out-of-day starts use that day's default", async ({
+  page,
+}) => {
+  const slider = page.getByRole("slider");
+  const defaultQuarter = await slider.inputValue();
+  await page.goto(readingPath("/", "2026-02-30", secondAutumnStart));
+  await expect(page.getByLabel("Dzień danych")).toHaveValue(autumnDate);
+  await expect(slider).toHaveValue(defaultQuarter);
+  for (const start of [undefined, "incorrect", secondAutumnStart, "2026-10-24T01:16:00Z"]) {
+    await page.goto(readingPath("/", historicalDate, start));
+    await expect(page.getByLabel("Dzień danych")).toHaveValue(historicalDate);
+    await expect(slider).toHaveValue("95");
+    expect((await state(page)).followingLatest).toBe(true);
+  }
+});
+
+test("failed linked day restored from history retains its quarter for retry", async ({ page }) => {
+  const href = readingPath("/", historicalDate, "2026-10-24T01:15:00Z");
+  const slider = page.getByRole("slider");
+  await page.goto(href);
+  await expect(slider).toHaveValue("13");
+  await drive(page, { type: "date.today" });
+  await expect(slider).toHaveAttribute("max", "99");
+  await page.route("**/api/v1/day?date=2026-10-24", (route) => route.fulfill({ status: 503 }), {
+    times: 1,
+  });
+  await page.goBack();
+  await expect(page.getByRole("alert")).toBeVisible();
+  await expect(page).toHaveURL(href);
+  await expect(page.getByLabel("Dzień danych")).toHaveValue(historicalDate);
+  await expect(page.locator(".stats-grid")).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Udostępnij odczyt" })).toHaveCount(0);
+  expect((await state(page)).selectedInterval).toBeNull();
+  await page.getByRole("button", { name: "Spróbuj ponownie" }).click();
+  await expect(slider).toHaveValue("13");
+  await expect(page).toHaveURL(href);
 });
 
 test("a disclosure is unavailable when there is no list to expand", async ({ page }) => {
