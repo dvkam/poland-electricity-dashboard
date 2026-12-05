@@ -4,5 +4,11 @@
     "types": ["node"],
     "tsBuildInfoFile": "./node_modules/.cache/node.tsbuildinfo"
   },
-  "include": ["vite.config.ts", "playwright.config.ts", "tests"]
+  "include": [
+    "vite.config.ts",
+    "playwright.config.ts",
+    "oxlint.config.ts",
+    "oxfmt.config.ts",
+    "tests"
+  ]
 }

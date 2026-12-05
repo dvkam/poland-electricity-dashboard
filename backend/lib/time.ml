@@ -8,8 +8,9 @@ let parse_time value =
   let normalized =
     if String.contains value 'T' then value
     else if String.length value >= 16 then
-      String.sub value 0 10 ^ "T" ^ String.sub value 11 (String.length value - 11)
-      ^ (if String.length value = 16 then ":00Z" else "Z")
+      String.sub value 0 10 ^ "T"
+      ^ String.sub value 11 (String.length value - 11)
+      ^ if String.length value = 16 then ":00Z" else "Z"
     else value
   in
   match Ptime.of_rfc3339 normalized with
@@ -20,17 +21,23 @@ let parse_utc value = Option.map Ptime.to_float_s (parse_time value)
 
 (* Publication timestamps identify revisions. Retain source fractions when
    converting them to UTC, including revisions published within one second. *)
-let publication_utc value = Option.map (fun t ->
-  let full = Ptime.to_rfc3339 ~frac_s:12 ~tz_offset_s:0 t in
-  let rec trim i = if full.[i] = '0' then trim (i - 1) else i in
-  let last = trim (String.length full - 2) in
-  String.sub full 0 (if full.[last] = '.' then last else last + 1) ^ "Z"
-) (parse_time value)
+let publication_utc value =
+  Option.map
+    (fun t ->
+      let full = Ptime.to_rfc3339 ~frac_s:12 ~tz_offset_s:0 t in
+      let rec trim i = if full.[i] = '0' then trim (i - 1) else i in
+      let last = trim (String.length full - 2) in
+      String.sub full 0 (if full.[last] = '.' then last else last + 1) ^ "Z")
+    (parse_time value)
 
 let date_parts date =
   try
-    if String.length date <> 10 || date.[4] <> '-' || date.[7] <> '-'
-       || not (String.for_all (fun c -> (c >= '0' && c <= '9') || c = '-') date) then None
+    if
+      String.length date <> 10
+      || date.[4] <> '-'
+      || date.[7] <> '-'
+      || not (String.for_all (fun c -> (c >= '0' && c <= '9') || c = '-') date)
+    then None
     else
       let year = int_of_string (String.sub date 0 4)
       and month = int_of_string (String.sub date 5 2)
@@ -53,22 +60,25 @@ let last_sunday year month =
 (* Warsaw's EU DST rules apply to the supported date range, 2024 onward.
    Midnight precedes the spring change and precedes the autumn change. *)
 let midnight_offset year month day =
-  if (month > 3 && month < 10)
-     || (month = 3 && day > last_sunday year 3)
-     || (month = 10 && day <= last_sunday year 10)
-  then 7200. else 3600.
+  if
+    (month > 3 && month < 10)
+    || (month = 3 && day > last_sunday year 3)
+    || (month = 10 && day <= last_sunday year 10)
+  then 7200.
+  else 3600.
 
 let date_of_utc seconds = String.sub (iso seconds) 0 10
 
 let bounds date =
-  match date_parts date, utc_midnight date with
-  | Some (year, month, day), Some midnight ->
+  match (date_parts date, utc_midnight date) with
+  | Some (year, month, day), Some midnight -> (
       let next_date = date_of_utc (midnight +. 86400.) in
-      (match date_parts next_date with
-       | Some (ny, nm, nd) ->
-           Some (midnight -. midnight_offset year month day,
-                 midnight +. 86400. -. midnight_offset ny nm nd)
-       | None -> None)
+      match date_parts next_date with
+      | Some (ny, nm, nd) ->
+          Some
+            ( midnight -. midnight_offset year month day,
+              midnight +. 86400. -. midnight_offset ny nm nd )
+      | None -> None)
   | _ -> None
 
 let today now =
@@ -78,11 +88,13 @@ let today now =
     | Some time -> Ptime.to_float_s time +. 3600.
     | None -> assert false
   in
-  date_of_utc (now +. if now >= transition 3 && now < transition 10 then 7200. else 3600.)
+  date_of_utc
+    (now +. if now >= transition 3 && now < transition 10 then 7200. else 3600.)
 
 let slots date =
   match bounds date with
   | None -> []
   | Some (start, finish) ->
-      List.init (int_of_float ((finish -. start) /. 900.))
-        (fun index -> start +. float_of_int index *. 900.)
+      List.init
+        (int_of_float ((finish -. start) /. 900.))
+        (fun index -> start +. (float_of_int index *. 900.))

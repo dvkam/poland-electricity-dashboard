@@ -12,6 +12,9 @@ test("shared selection, tariffs, source dialog and CSV work on a 25-hour day", a
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
   await page.goto("/");
+  await expect(
+    page.locator('head link[rel="stylesheet"][href^="https://fonts.googleapis.com/"]'),
+  ).toHaveCount(1);
   await expect(page.getByRole("heading", { name: "Skąd bierze się nasz prąd?" })).toBeVisible();
   await expect(page.getByRole("slider", { name: "Wybierz kwadrans" })).toBeVisible();
   const slider = page.getByRole("slider", { name: "Wybierz kwadrans" });
@@ -106,10 +109,14 @@ test("today follows midnight while a selected historical day stays put", async (
   await page.clock.setFixedTime(new Date("2026-10-24T22:00:20Z"));
   await page.clock.runFor(30_000);
   await expect(page.getByLabel("Dzień danych")).toHaveValue("2026-10-25");
+  await expect(page.getByLabel("Dzień danych")).toHaveAttribute("max", "2026-10-25");
+  await page.getByLabel("Dzień danych").fill("2026-10-24");
+  await expect(page.getByRole("button", { name: "Następny dzień" })).toBeEnabled();
   await page.getByLabel("Dzień danych").fill("2026-09-14");
   await page.clock.setFixedTime(new Date("2026-10-25T23:01:00Z"));
   await page.clock.runFor(30_000);
   await expect(page.getByLabel("Dzień danych")).toHaveValue("2026-09-14");
+  await expect(page.getByLabel("Dzień danych")).toHaveAttribute("max", "2026-10-26");
 });
 
 test("failed date changes never relabel the previous day's measurements", async ({ page }) => {
