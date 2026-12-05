@@ -552,7 +552,7 @@ h2 {
 }
 .chart-container svg,
 .price-chart {
-  touch-action: pan-y;
+  touch-action: manipulation;
 }
 .quarter-target {
   cursor: pointer;

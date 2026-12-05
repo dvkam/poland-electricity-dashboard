@@ -246,6 +246,8 @@ for (const width of [320, 390]) {
       const priceSlider = page.getByRole("slider", { name: "Kwadrans ceny RCE" });
       const timelineSlider = page.getByRole("slider", { name: "Wybierz kwadrans", exact: true });
       await expect(priceSlider).toHaveAttribute("max", "99");
+      await expect(price).toHaveCSS("touch-action", "manipulation");
+      await expect(timeline).toHaveCSS("touch-action", "manipulation");
       await expectChartTicksInside(price);
       await expectChartTicksInside(timeline);
       const bars = price.locator(":scope > rect");
