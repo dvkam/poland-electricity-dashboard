@@ -16,6 +16,10 @@ async function state(page: Page) {
   return page.evaluate(() => window.dashboard.getState());
 }
 
+function timelineSlider(page: Page) {
+  return page.getByRole("slider", { name: "Wybierz kwadrans", exact: true });
+}
+
 function byCommand(page: Page, type: Command["type"]) {
   return page.locator(`[data-command="${type}"]`);
 }
@@ -35,12 +39,12 @@ test.beforeEach(async ({ page, context }) => {
     return route.fulfill({ json: day });
   });
   await page.goto("/");
-  await expect(page.getByRole("slider")).toBeVisible();
+  await expect(timelineSlider(page)).toBeVisible();
 });
 
 test("date controls, refresh, and retry use the same loading path", async ({ page }) => {
   const date = page.getByLabel("Dzień danych");
-  const slider = page.getByRole("slider");
+  const slider = timelineSlider(page);
   for (const [action, value, max] of [
     [{ type: "date.set", date: "2026-03-29" }, "2026-03-29", "91"],
     [{ type: "date.today" }, "2026-10-25", "99"],
@@ -122,23 +126,36 @@ test("previous day uses the displayed date before the dashboard clock ticks at m
 });
 
 test("keyboard, chart pointers and summary links share the selected quarter", async ({ page }) => {
-  const slider = page.getByRole("slider");
-  await drive(page, { type: "interval.select", index: 51 });
-  await slider.press("ArrowRight");
-  await expect(slider).toHaveValue("52");
-  const snapshot = await page.locator(".snapshot-heading").innerText();
-  await drive(page, { type: "interval.select", index: 51 });
-  await drive(page, { type: "interval.select", index: 52 });
-  await expect(page.locator(".snapshot-heading")).toHaveText(snapshot, { useInnerText: true });
+  const slider = timelineSlider(page);
+  const priceSlider = page.getByRole("slider", { name: "Kwadrans ceny RCE" });
+  for (const control of [slider, priceSlider]) {
+    await drive(page, { type: "interval.select", index: 51 });
+    await control.press("ArrowRight");
+    await expect(slider).toHaveValue("52");
+    await expect(priceSlider).toHaveValue("52");
+    expect((await state(page)).selectedInterval).toBe(52);
+    const snapshot = await page.locator(".snapshot-heading").innerText();
+    await drive(page, { type: "interval.select", index: 51 });
+    await drive(page, { type: "interval.select", index: 52 });
+    await expect(page.locator(".snapshot-heading")).toHaveText(snapshot, { useInnerText: true });
+  }
 
-  for (const chart of await page.locator('svg[data-command="interval.preview"]').all()) {
+  const charts = page.locator('svg[data-command="interval.select"]');
+  await expect(charts).toHaveCount(2);
+  for (const chart of await charts.all()) {
+    const quarters = chart.locator('.quarter-target[data-command="interval.select"]');
+    await expect(quarters).toHaveCount(100);
+    const target = quarters.nth(13);
     await drive(page, { type: "interval.select", index: 47 });
-    await chart.hover({ position: { x: 95, y: 50 } });
-    await expect(slider).not.toHaveValue("47");
-    const selected = Number(await slider.inputValue());
+    await target.hover();
+    await expect(slider).toHaveValue("47");
+    expect((await state(page)).selectedInterval).toBe(47);
+    await target.click();
+    await expect(slider).toHaveValue("13");
+    expect((await state(page)).selectedInterval).toBe(13);
     await drive(page, { type: "interval.select", index: 47 });
-    await drive(page, { type: "interval.select", index: selected });
-    await expect(slider).toHaveValue(String(selected));
+    await drive(page, { type: "interval.select", index: 13 });
+    await expect(slider).toHaveValue("13");
   }
 
   for (const [id, label, index, focus, target] of [
@@ -214,7 +231,7 @@ for (const path of ["/", "/poland-electricity-dashboard/"]) {
         [9, firstAutumnStart, "UTC+2", "19,00"],
         [13, secondAutumnStart, "UTC+1", "23,00"],
       ] as const) {
-        await page.getByRole("slider").fill(String(index));
+        await timelineSlider(page).fill(String(index));
         const link = page.getByRole("link", { name: "Udostępnij odczyt" });
         const href = new URL((await link.getAttribute("href"))!);
         expect(href.pathname).toBe(path);
@@ -224,7 +241,7 @@ for (const path of ["/", "/poland-electricity-dashboard/"]) {
         ]);
         await reopened.goto(href.href);
         await expect(reopened.getByLabel("Dzień danych")).toHaveValue(autumnDate);
-        await expect(reopened.getByRole("slider")).toHaveValue(String(index));
+        await expect(timelineSlider(reopened)).toHaveValue(String(index));
         const quarterLabel = `02:15–02:30 (${offset})`;
         await expect(reopened.locator(".snapshot-heading")).toContainText(quarterLabel);
         const hourlyLabel = index === 9 ? "02:00 UTC+2–02:00 UTC+1" : "02:00–03:00 (UTC+1)";
@@ -264,7 +281,7 @@ test("Back and Forward restore exact selections without entries for hydration, r
 }) => {
   const length = () => page.evaluate(() => history.length);
   const initialLength = await length();
-  const slider = page.getByRole("slider");
+  const slider = timelineSlider(page);
   const first = readingPath("/", autumnDate, firstAutumnStart);
   await page.goto(first);
   await expect(slider).toHaveValue("9");
@@ -272,9 +289,12 @@ test("Back and Forward restore exact selections without entries for hydration, r
   expect(await length()).toBe(initialLength + 1);
 
   await drive(page, { type: "interval.select", index: 9 });
-  for (const chart of await byCommand(page, "interval.preview").all()) {
-    await chart.hover({ position: { x: 95, y: 50 } });
+  const charts = page.locator('svg[data-command="interval.select"]');
+  await expect(charts).toHaveCount(2);
+  for (const chart of await charts.all()) {
+    await chart.locator(".quarter-target").nth(13).hover();
     await expect(page).toHaveURL(first);
+    await expect(slider).toHaveValue("9");
   }
   expect(await length()).toBe(initialLength + 1);
 
@@ -297,7 +317,7 @@ test("returning to the latest quarter resumes following today across Warsaw midn
   await page.clock.install({ time: new Date("2026-10-24T21:59:50Z") });
   await page.goto("/");
   const date = page.getByLabel("Dzień danych");
-  const slider = page.getByRole("slider");
+  const slider = timelineSlider(page);
   await expect(date).toHaveValue(historicalDate);
   await slider.fill("9");
   await expect(page).toHaveURL(
@@ -316,7 +336,7 @@ test("returning to the latest quarter resumes following today across Warsaw midn
 test("a slider drag previews intermediate quarters and adds one history entry on release", async ({
   page,
 }) => {
-  const slider = page.getByRole("slider");
+  const slider = timelineSlider(page);
   await slider.fill("9");
   const first = page.url();
   const historyLength = await page.evaluate(() => history.length);
@@ -346,7 +366,7 @@ test("a slider drag previews intermediate quarters and adds one history entry on
 test("invalid dates use today; missing, malformed and out-of-day starts use that day's default", async ({
   page,
 }) => {
-  const slider = page.getByRole("slider");
+  const slider = timelineSlider(page);
   const defaultQuarter = await slider.inputValue();
   await page.goto(readingPath("/", "2026-02-30", secondAutumnStart));
   await expect(page.getByLabel("Dzień danych")).toHaveValue(autumnDate);
@@ -361,7 +381,7 @@ test("invalid dates use today; missing, malformed and out-of-day starts use that
 
 test("failed linked day restored from history retains its quarter for retry", async ({ page }) => {
   const href = readingPath("/", historicalDate, "2026-10-24T01:15:00Z");
-  const slider = page.getByRole("slider");
+  const slider = timelineSlider(page);
   await page.goto(href);
   await expect(slider).toHaveValue("13");
   await drive(page, { type: "date.today" });
@@ -487,13 +507,13 @@ test("evidence, downloads and navigation share browser-visible effects", async (
     await opened.close();
     for (const [to, label, path] of [
       ["overview", "Przegląd", /#main$/],
-      ["stories", "Dzisiaj w energetyce", /#stories-heading$/],
+      ["stories", "Podsumowanie dnia", /#stories-heading$/],
       ["home", /strona główna/, /\/$/],
     ] as const) {
       if (machine) await drive(page, { type: "navigate", to });
       else await page.getByRole("link", { name: label }).click();
       await expect(page).toHaveURL(path);
-      await expect(page.getByRole("slider")).toBeVisible();
+      await expect(timelineSlider(page)).toBeVisible();
     }
   }
 });
@@ -549,7 +569,7 @@ test("all interactive elements declare a supported command and the API is observ
   await drive(page, { type: "evidence.open" });
   const missing = await page
     .locator(
-      "button,a[href],input,select,textarea,summary,dialog,[contenteditable],svg[role=img][data-command],[role=button],[role=slider],[role=tab]",
+      "button,a[href],input,select,textarea,summary,dialog,[contenteditable],svg[role=img][data-command],.quarter-target,[role=button],[role=slider],[role=tab]",
     )
     .evaluateAll((elements) =>
       elements.flatMap((element) => {

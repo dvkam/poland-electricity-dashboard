@@ -83,9 +83,14 @@ for (const outcome of ["fresh", "failed"] as const) {
       await release.promise;
       await route.fulfill({ json: completed });
     });
-    await page.goto("/");
+    const linkedReading =
+      "/?" + new URLSearchParams({ date: pending.date, start: pending.points[13]!.start });
+    await page.goto(outcome === "fresh" ? linkedReading : "/");
     await expect(page.locator(".stats-grid")).toBeVisible();
     await expect(page.getByRole("status").filter({ hasText: "zgłasza problem" })).toHaveCount(0);
+    const slider = page.getByRole("slider", { name: "Wybierz kwadrans", exact: true });
+    if (outcome === "failed") await slider.fill("13");
+    await expect(slider).toHaveValue("13");
     waiting = true;
     await page.clock.fastForward(5_100);
     await expect.poll(() => followups).toBe(1);
@@ -96,6 +101,11 @@ for (const outcome of ["fresh", "failed"] as const) {
       await expect(page.getByRole("status").filter({ hasText: "zgłasza problem" })).toBeVisible();
     } else {
       await expect(page.locator(".stats-grid")).toContainText("87");
+    }
+    await expect(slider).toHaveAttribute("aria-valuetext", "02:15–02:30 (UTC+1)");
+    if (outcome === "fresh") {
+      await expect(page).toHaveURL(linkedReading);
+      expect(await page.evaluate(() => window.dashboard.getState().followingLatest)).toBe(false);
     }
     await page.clock.fastForward(15_000);
     expect(followups).toBe(1);

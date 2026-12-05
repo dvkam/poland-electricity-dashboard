@@ -10,26 +10,30 @@ export function Evidence({
   day,
   point,
   dispatch,
+  restoreFocus,
 }: {
   request: ViewState["evidence"];
   day: Day | null;
   point: Point | undefined;
   dispatch: Dispatch;
+  restoreFocus: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const closeButton = useRef<HTMLButtonElement>(null);
   const focus = request?.source;
   useLayoutEffect(() => {
     const element = dialog.current;
     if (request && element) {
       if (!element.open) element.showModal();
-      if (focus) {
-        const card = element.querySelector<HTMLElement>(`[data-source="${focus}"]`);
-        card?.focus({ preventScroll: true });
-        card?.scrollIntoView({ block: "start" });
-      }
+      const card = focus && element.querySelector<HTMLElement>(`[data-source="${focus}"]`);
+      (card || closeButton.current)?.focus({ preventScroll: true });
+      if (card) card.scrollIntoView({ block: "start" });
       reveal(element, request.origin);
-    } else if (!request && element?.open) element.close();
-  }, [request, focus]);
+    } else if (!request && element?.open) {
+      element.close();
+      restoreFocus();
+    }
+  }, [request, focus, restoreFocus]);
   return (
     <dialog
       className="evidence-dialog"
@@ -47,6 +51,7 @@ export function Evidence({
           <h2 id="evidence-title">Dane i metodologia</h2>
         </div>
         <button
+          ref={closeButton}
           type="button"
           className="icon-button"
           data-command="evidence.close"

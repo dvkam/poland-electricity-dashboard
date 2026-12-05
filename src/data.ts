@@ -110,12 +110,11 @@ export type Point = z.infer<typeof pointSchema>;
 export type Source = z.infer<typeof sourceSchema>;
 export type SourceId = Source["id"];
 
-export const timeLabel = (iso: string) =>
-  new Intl.DateTimeFormat("pl-PL", {
-    timeZone: "Europe/Warsaw",
-    hour: "2-digit",
-    minute: "2-digit",
-  }).format(new Date(iso));
+const timeFormatter = new Intl.DateTimeFormat("pl-PL", {
+  timeZone: "Europe/Warsaw",
+  hour: "2-digit",
+  minute: "2-digit",
+});
 export const fullTime = (iso: string) =>
   new Intl.DateTimeFormat("pl-PL", {
     timeZone: "Europe/Warsaw",
@@ -126,20 +125,36 @@ const offsetFormatter = new Intl.DateTimeFormat("en-GB", {
   timeZone: "Europe/Warsaw",
   timeZoneName: "shortOffset",
 });
-export function timeOffset(iso: string): string {
-  return (
-    offsetFormatter
-      .formatToParts(new Date(iso))
-      .find((part) => part.type === "timeZoneName")
-      ?.value.replace("GMT", "UTC") ?? "Europe/Warsaw"
-  );
+const boundaries = new Map<string, { time: string; offset: string }>();
+function boundaryLabel(iso: string) {
+  const cached = boundaries.get(iso);
+  if (cached) return cached;
+  const date = new Date(iso);
+  const label = {
+    time: timeFormatter.format(date),
+    offset:
+      offsetFormatter
+        .formatToParts(date)
+        .find((part) => part.type === "timeZoneName")
+        ?.value.replace("GMT", "UTC") ?? "Europe/Warsaw",
+  };
+  if (boundaries.size >= 1024) {
+    for (const oldest of boundaries.keys()) {
+      boundaries.delete(oldest);
+      break;
+    }
+  }
+  boundaries.set(iso, label);
+  return label;
 }
+export const timeLabel = (iso: string) => boundaryLabel(iso).time;
+export const timeOffset = (iso: string) => boundaryLabel(iso).offset;
 export function intervalLabel(point: Pick<Point, "start" | "end">): string {
-  const startOffset = timeOffset(point.start);
-  const endOffset = timeOffset(point.end);
-  return startOffset === endOffset
-    ? `${timeLabel(point.start)}–${timeLabel(point.end)} (${startOffset})`
-    : `${timeLabel(point.start)} ${startOffset}–${timeLabel(point.end)} ${endOffset}`;
+  const start = boundaryLabel(point.start);
+  const end = boundaryLabel(point.end);
+  return start.offset === end.offset
+    ? `${start.time}–${end.time} (${start.offset})`
+    : `${start.time} ${start.offset}–${end.time} ${end.offset}`;
 }
 export function generationIntervalLabel(point: Point): string {
   if (!point.generationStart || !point.generationEnd) return "Brak pomiaru";
@@ -188,6 +203,35 @@ export function latestIndex(points: readonly Point[], now = Date.now()): number 
     if (completedGeneration(point, now)) index = i;
   });
   return index;
+}
+
+export function fallbackInterval(points: readonly Point[], now: number) {
+  const hasFlow = (point: Point) =>
+    point.netImportMw !== null ||
+    point.flows.some(
+      (flow) =>
+        flow.mw !== null ||
+        flow.signedImportMw !== null ||
+        flow.importMw != null ||
+        flow.exportMw != null,
+    );
+  const completed = points.findLastIndex(
+    (point) => Date.parse(point.end) <= now && (point.rcePlnMwh !== null || hasFlow(point)),
+  );
+  if (completed >= 0) {
+    return { index: completed, label: "Ostatni dostępny przedział PSE" };
+  }
+  const published = points.findIndex(
+    (point) => Date.parse(point.end) > now && (point.rcePlnMwh !== null || point.guidance !== null),
+  );
+  const index =
+    published >= 0 ? published : points.findLastIndex((point) => point.guidance !== null);
+  if (index < 0) return null;
+  return {
+    index,
+    label:
+      points[index]?.rcePlnMwh != null ? "Opublikowana cena RCE" : "Wskazanie Kompasu · nie pomiar",
+  };
 }
 
 export function observationState(point: Point | undefined, date: string, now = Date.now()): string {

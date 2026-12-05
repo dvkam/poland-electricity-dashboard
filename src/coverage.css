@@ -51,3 +51,10 @@
   min-height: 36px;
   text-align: left;
 }
+@media (max-width: 600px) {
+  .story .text-link,
+  .summary-coverage summary,
+  .summary-intervals summary {
+    min-height: 44px;
+  }
+}

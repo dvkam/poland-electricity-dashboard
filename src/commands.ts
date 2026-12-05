@@ -44,7 +44,10 @@ export const navigation = {
 } as const;
 
 export type CommandResult = { ok: true } | { ok: false; error: string };
-export type Dispatch = (command: Command, options?: { origin?: TriggerPoint }) => CommandResult;
+export type Dispatch = (
+  command: Command,
+  options?: { origin?: TriggerPoint; trigger?: HTMLButtonElement },
+) => CommandResult;
 
 export type ViewState = {
   view: "mix" | "demand";

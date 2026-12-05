@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import type { Locator } from "@playwright/test";
 import { fixtureDay } from "./fixtures";
 
 test.beforeEach(async ({ page }) => {
@@ -122,10 +123,35 @@ test("today follows midnight while a selected historical day stays put", async (
 test("failed date changes never relabel the previous day's measurements", async ({ page }) => {
   await page.goto("/");
   await expect(page.locator(".stats-grid")).toBeVisible();
-  await page.route("**/api/v1/day?date=2026-09-14", (route) => route.fulfill({ status: 503 }));
+  const summary = page.getByRole("link", { name: "Podsumowanie dnia" });
+  await expect(summary).toHaveAttribute("href", "#stories-heading");
+  const release = Promise.withResolvers<void>();
+  let attempts = 0;
+  await page.route("**/api/v1/day?date=2026-09-14", async (route) => {
+    if (++attempts === 1) {
+      await release.promise;
+      await route.fulfill({ status: 503 });
+    } else {
+      await route.fulfill({ json: fixtureDay("2026-09-14") });
+    }
+  });
   await page.getByLabel("Dzień danych").fill("2026-09-14");
+  await expect(
+    page.getByRole("heading", { name: "Łączymy dane polskiej energetyki" }),
+  ).toBeVisible();
+  await expect(summary).toHaveCount(0);
+  release.resolve();
   await expect(page.getByRole("alert")).toBeVisible();
   await expect(page.locator(".stats-grid")).toHaveCount(0);
+  await expect(summary).toHaveCount(0);
+  expect(
+    await page.evaluate(() => window.dashboard.dispatch({ type: "navigate", to: "stories" })),
+  ).toMatchObject({ ok: false });
+  await page.getByRole("button", { name: "Spróbuj ponownie" }).click();
+  await expect(page.getByLabel("Dzień danych")).toHaveValue("2026-09-14");
+  await expect(summary).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Podsumowanie dnia" })).toBeVisible();
+  expect(attempts).toBe(2);
 });
 
 test("mobile design remains readable at narrow widths", async ({ page }) => {
@@ -175,4 +201,234 @@ test("a failed snapshot write keeps the fresh delivery label", async ({ page }) 
   const card = page.locator('[data-source="generation"]');
   await expect(card).toContainText("Odpowiedź źródła");
   await expect(card).toContainText(source.error);
+});
+
+async function expectChartTicksInside(svg: Locator, yAxisUnit?: string) {
+  await expect
+    .poll(() =>
+      svg.evaluate((element, unit) => {
+        if (!(element instanceof SVGSVGElement)) return ["not an SVG"];
+        const view = element.viewBox.baseVal;
+        const labels = Array.from(element.querySelectorAll<SVGTextElement>(".axis-label"));
+        const failures: string[] = [];
+        const hours: DOMRect[] = [];
+        let unitBox: DOMRect | undefined;
+        let topTick: DOMRect | undefined;
+        for (const label of labels) {
+          const box = label.getBBox();
+          const text = label.textContent?.trim() ?? "";
+          if (
+            box.x < 0 ||
+            box.y < 0 ||
+            box.x + box.width > view.width ||
+            box.y + box.height > view.height
+          ) {
+            failures.push(`${label.textContent} outside SVG`);
+          }
+          if (/^\d\d:\d\d$/.test(text)) hours.push(box);
+          if (text === unit) unitBox = box;
+          if (/^\d+$/.test(text) && (!topTick || box.y < topTick.y)) topTick = box;
+        }
+        if (unit) {
+          if (!unitBox || !topTick) failures.push("missing y-axis unit or tick");
+          else if (unitBox.y + unitBox.height >= topTick.y)
+            failures.push("y-axis unit and top tick overlap or touch");
+        }
+        if (hours.length < 5) failures.push("missing time ticks");
+        for (const [index, box] of hours.entries()) {
+          const prev = hours[index - 1];
+          if (prev && prev.x + prev.width > box.x) failures.push("overlapping time ticks");
+        }
+        return failures;
+      }, yAxisUnit),
+    )
+    .toEqual([]);
+}
+
+for (const width of [320, 390]) {
+  test.describe(`touch UX at ${width}px`, () => {
+    test.use({ viewport: { width, height: 844 }, hasTouch: true, reducedMotion: "reduce" });
+
+    test("both SVGs keep ticks in bounds and tap the exact quarter", async ({ page }) => {
+      await page.goto("/");
+      const price = page.locator(".price-chart");
+      const timeline = page.locator(".chart-container svg");
+      const priceSlider = page.getByRole("slider", { name: "Kwadrans ceny RCE" });
+      const timelineSlider = page.getByRole("slider", { name: "Wybierz kwadrans", exact: true });
+      await expect(priceSlider).toHaveAttribute("max", "99");
+      await expect(price).toHaveCSS("touch-action", "manipulation");
+      await expect(timeline).toHaveCSS("touch-action", "manipulation");
+      await expectChartTicksInside(price);
+      await expectChartTicksInside(timeline, "GW");
+      const bars = price.locator(":scope > rect");
+      await expect(bars).toHaveCount(100);
+      await bars.first().tap({ force: true });
+      await expect(timelineSlider).toHaveValue("0");
+      await bars.last().tap({ force: true });
+      await expect(timelineSlider).toHaveValue("99");
+      await expect(timelineSlider).toHaveAttribute("aria-valuetext", "23:45–00:00 (UTC+1)");
+      await bars.nth(10).tap({ force: true });
+      await expect(priceSlider).toHaveValue("10");
+      await expect(timelineSlider).toHaveValue("10");
+      await expect(page.locator(".price-selected")).toContainText("-42,00");
+      await expect(page.locator(".price-selected")).toContainText("02:30–02:45 (UTC+2)");
+      await timeline.locator(".quarter-target").first().tap();
+      await expect(priceSlider).toHaveValue("0");
+      await timeline.locator(".quarter-target").last().tap();
+      await expect(priceSlider).toHaveValue("99");
+      await expect(page.locator(".snapshot-heading")).toContainText("23:45–00:00 (UTC+1)");
+    });
+  });
+}
+
+test("desktop hover does not commit; click and both keyboards share selection", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.goto("/");
+  const price = page.locator(".price-chart");
+  const timeline = page.locator(".chart-container svg");
+  const priceSlider = page.getByRole("slider", { name: "Kwadrans ceny RCE" });
+  const timelineSlider = page.getByRole("slider", { name: "Wybierz kwadrans", exact: true });
+  await expect(timelineSlider).toHaveValue("55");
+  await expectChartTicksInside(timeline, "GW");
+  await price.locator(".quarter-target").nth(13).hover();
+  await timeline.locator(".quarter-target").first().hover();
+  await expect(timelineSlider).toHaveValue("55");
+  await price.locator(".quarter-target").nth(13).click();
+  await expect(timelineSlider).toHaveAttribute("aria-valuetext", "02:15–02:30 (UTC+1)");
+  await timeline.locator(".quarter-target").nth(9).click();
+  await expect(priceSlider).toHaveAttribute("aria-valuetext", "02:15–02:30 (UTC+2)");
+  await priceSlider.press("ArrowRight");
+  await expect(timelineSlider).toHaveValue("10");
+  await timelineSlider.press("ArrowRight");
+  await expect(priceSlider).toHaveValue("11");
+  await page.getByRole("button", { name: "Zapotrzebowanie", exact: true }).click();
+  await expect(page.locator(".chart-legend")).toHaveText("Popyt");
+  await expect(page.locator(".chart-legend .solid")).toBeVisible();
+  await expect(timeline.locator("path[stroke-dasharray]")).toHaveCount(0);
+});
+
+for (const feed of ["price", "flow", "empty", "forecast"] as const) {
+  test(`partial data: ${feed} starts at a usable published interval when available`, async ({
+    page,
+  }) => {
+    const date = feed === "forecast" ? "2026-10-25" : "2026-10-24";
+    const day = fixtureDay(date);
+    day.points.forEach((point, index) => {
+      Object.assign(point, {
+        generation: Object.fromEntries(Object.keys(point.generation).map((key) => [key, null])),
+        generationMw: null,
+        demandMw: null,
+        renewablePercent: null,
+        pumpingMw: null,
+        generationStart: null,
+        generationEnd: null,
+        netImportMw: feed === "flow" && index === 25 ? 0 : null,
+        rcePlnMwh: feed === "price" && index === 22 ? -17 : null,
+        guidance: feed === "forecast" && index === 56 ? 2 : null,
+      });
+    });
+    await page.route(`**/api/v1/day?date=${date}`, (route) => route.fulfill({ json: day }));
+    await page.goto("/");
+    await page.getByLabel("Dzień danych").fill(date);
+    const slider = page.getByRole("slider", { name: "Wybierz kwadrans", exact: true });
+    const start = { price: "22", flow: "25", empty: "0", forecast: "56" }[feed];
+    await expect(slider).toHaveValue(start);
+    await expect(page.locator(".status-strip")).toContainText(
+      "Brak zakończonych pomiarów produkcji i popytu",
+    );
+    if (feed === "empty") {
+      await expect(page.getByRole("button", { name: "Ostatni pomiar" })).toBeDisabled();
+    } else {
+      const reset = page.locator(".snapshot-heading button");
+      await expect(reset).toBeEnabled();
+      await expect(reset).not.toHaveText("Ostatni pomiar");
+      await slider.fill("4");
+      await reset.click();
+      await expect(slider).toHaveValue(start);
+      await slider.fill("4");
+      expect(
+        await page.evaluate(() => window.dashboard.dispatch({ type: "interval.latest" })),
+      ).toEqual({ ok: true });
+      await expect(slider).toHaveValue(start);
+    }
+    if (feed === "price") await expect(page.locator(".price-selected")).toContainText("-17,00");
+    if (feed === "flow")
+      await expect(page.locator(".flow-summary")).toContainText("wymiana zbilansowana");
+    if (feed === "forecast") {
+      await expect(page.locator(".status-strip")).toContainText("Wskazanie Kompasu · nie pomiar");
+    }
+  });
+}
+
+test("mobile secondary text and chart ticks contrast with their panels; evidence returns focus", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/");
+  const trigger = page.locator(".stat").first();
+  await trigger.press("Enter");
+  const dialog = page.getByRole("dialog");
+  const card = dialog.locator(".source-card");
+  await expect(card).toBeFocused();
+  const ratios = await page
+    .locator(
+      ".stat-detail, .chart-footnote, .axis-label, .data-bar small, .source-card p, .source-card dt, .source-card dd, .source-endpoint",
+    )
+    .evaluateAll((labels) => {
+      function luminance(color: string) {
+        const rgb =
+          color
+            .match(/[\d.]+/g)
+            ?.slice(0, 3)
+            .map(Number) ?? [];
+        const linear = rgb.map((item) => {
+          const c = item / 255;
+          return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+        });
+        return 0.2126 * linear[0]! + 0.7152 * linear[1]! + 0.0722 * linear[2]!;
+      }
+      return labels.map((label) => {
+        const styles = getComputedStyle(label);
+        let parent: Element | null = label;
+        let background = "rgb(255, 255, 255)";
+        while (parent) {
+          const bg = getComputedStyle(parent).backgroundColor;
+          if (bg !== "rgba(0, 0, 0, 0)" && bg !== "transparent") {
+            background = bg;
+            break;
+          }
+          parent = parent.parentElement;
+        }
+        const a = luminance(label instanceof SVGElement ? styles.fill : styles.color);
+        const b = luminance(background);
+        return {
+          text: label.textContent,
+          ratio: (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05),
+        };
+      });
+    });
+  expect(ratios.length).toBeGreaterThan(20);
+  expect(ratios.filter(({ ratio }) => !(ratio >= 4.5))).toEqual([]);
+  await page.keyboard.press("Tab");
+  const source = card.getByRole("link", { name: "Otwórz źródło: Test source" });
+  await expect(source).toBeFocused();
+  const sourceBox = await source.boundingBox();
+  expect(sourceBox?.width).toBeGreaterThanOrEqual(44);
+  expect(sourceBox?.height).toBeGreaterThanOrEqual(44);
+  const endpointBox = await card.getByRole("link", { name: "Zobacz odpowiedź API" }).boundingBox();
+  expect(endpointBox?.height).toBeGreaterThanOrEqual(44);
+  expect(endpointBox!.y - (sourceBox!.y + sourceBox!.height)).toBeGreaterThanOrEqual(8);
+  await page.keyboard.press("Escape");
+  await expect(dialog).not.toBeVisible();
+  await expect(trigger).toBeFocused();
+  for (const target of [
+    page.getByRole("button", { name: "Odśwież", exact: true }),
+    page.locator("#timeline-slider"),
+    page.locator("#price-slider"),
+  ]) {
+    expect((await target.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+  }
 });
