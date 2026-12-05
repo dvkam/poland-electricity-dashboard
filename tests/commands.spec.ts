@@ -291,6 +291,36 @@ test("Back and Forward restore exact selections without entries for hydration, r
   await expect(slider).toHaveValue("13");
 });
 
+test("a slider drag previews intermediate quarters and adds one history entry on release", async ({
+  page,
+}) => {
+  const slider = page.getByRole("slider");
+  await slider.fill("9");
+  const first = page.url();
+  const historyLength = await page.evaluate(() => history.length);
+  await slider.scrollIntoViewIfNeeded();
+  const box = (await slider.boundingBox())!;
+  const y = box.y + box.height / 2;
+  await page.mouse.move(box.x + box.width * 0.1, y);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width * 0.5, y, { steps: 5 });
+  await expect(slider).not.toHaveValue("9");
+  const middle = await slider.inputValue();
+  await page.mouse.move(box.x + box.width + 5, y, { steps: 5 });
+  await expect(slider).not.toHaveValue(middle);
+  const final = await slider.inputValue();
+  await expect(page).toHaveURL(first);
+  expect(await page.evaluate(() => history.length)).toBe(historyLength);
+  await page.mouse.up();
+  await expect(page).toHaveURL(
+    readingPath("/", autumnDate, fixtureDay().points[Number(final)]!.start),
+  );
+  expect(await page.evaluate(() => history.length)).toBe(historyLength + 1);
+  await page.goBack();
+  await expect(page).toHaveURL(first);
+  await expect(slider).toHaveValue("9");
+});
+
 test("invalid dates use today; missing, malformed and out-of-day starts use that day's default", async ({
   page,
 }) => {

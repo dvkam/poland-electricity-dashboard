@@ -1,4 +1,4 @@
-import { useLayoutEffect } from "react";
+import { useLayoutEffect, useRef } from "react";
 import { reveal, triggerPoint } from "./triggerMotion";
 import type { Dispatch, ViewState } from "./commands";
 import { ChartNoAxesCombined } from "lucide-react";
@@ -17,6 +17,21 @@ export function Timeline({ day, selected, view, origin, dispatch }: Props) {
   const points = day.points;
   const chosen = points[selected];
   const { ref, width } = useChartWidth<HTMLDivElement>(900);
+  const drag = useRef<{ pointerId: number; index: number | null } | null>(null);
+  useLayoutEffect(() => {
+    function finishDrag(event: PointerEvent) {
+      const pending = drag.current;
+      if (!pending || event.pointerId !== pending.pointerId) return;
+      drag.current = null;
+      if (pending.index !== null) dispatch({ type: "interval.select", index: pending.index });
+    }
+    window.addEventListener("pointerup", finishDrag, true);
+    window.addEventListener("pointercancel", finishDrag, true);
+    return () => {
+      window.removeEventListener("pointerup", finishDrag, true);
+      window.removeEventListener("pointercancel", finishDrag, true);
+    };
+  }, [dispatch]);
   useLayoutEffect(() => {
     if (ref.current) reveal(ref.current, origin ?? null);
   }, [ref, view, origin]);
@@ -196,9 +211,20 @@ export function Timeline({ day, selected, view, origin, dispatch }: Props) {
         max={points.length - 1}
         value={selected}
         data-command="interval.select"
-        onChange={(event) =>
-          dispatch({ type: "interval.select", index: Number(event.target.value) })
-        }
+        onPointerDown={(event) => {
+          if (event.isPrimary && event.button === 0) {
+            drag.current = { pointerId: event.pointerId, index: null };
+          }
+        }}
+        onChange={(event) => {
+          const index = Number(event.target.value);
+          if (drag.current) {
+            drag.current.index = index;
+            dispatch({ type: "interval.preview", index });
+          } else {
+            dispatch({ type: "interval.select", index });
+          }
+        }}
         aria-valuetext={
           chosen ? timeLabel(chosen.start) + " " + new Date(chosen.start).toISOString() : ""
         }
