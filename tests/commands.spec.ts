@@ -291,6 +291,28 @@ test("Back and Forward restore exact selections without entries for hydration, r
   await expect(slider).toHaveValue("13");
 });
 
+test("returning to the latest quarter resumes following today across Warsaw midnight", async ({
+  page,
+}) => {
+  await page.clock.install({ time: new Date("2026-10-24T21:59:50Z") });
+  await page.goto("/");
+  const date = page.getByLabel("Dzień danych");
+  const slider = page.getByRole("slider");
+  await expect(date).toHaveValue(historicalDate);
+  await slider.fill("9");
+  await expect(page).toHaveURL(
+    readingPath("/", historicalDate, fixtureDay(historicalDate).points[9]!.start),
+  );
+  await page.getByRole("button", { name: "Ostatni pomiar" }).click();
+  await expect(page).toHaveURL("/");
+  expect((await state(page)).followingLatest).toBe(true);
+  await page.clock.setFixedTime(new Date("2026-10-24T22:00:20Z"));
+  await page.clock.runFor(30_000);
+  await expect(date).toHaveValue(autumnDate);
+  await expect(slider).toHaveAttribute("max", "99");
+  await expect(page).toHaveURL("/");
+});
+
 test("a slider drag previews intermediate quarters and adds one history entry on release", async ({
   page,
 }) => {

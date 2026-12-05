@@ -316,7 +316,7 @@ export function App() {
         case "interval.latest":
           if (latest === null || getPendingDate() !== date)
             return { ok: false, error: "No latest measurement" };
-          selectReading(reading ? { date, start: null } : null);
+          selectReading(date === today() ? null : { date, start: null });
           break;
         case "interval.share":
           if (!shareHref || getPendingDate() !== date)
@@ -364,7 +364,6 @@ export function App() {
       getPendingDate,
       latest,
       loading,
-      reading,
       refresh,
       selectReading,
       setPreview,
