@@ -125,10 +125,28 @@ let read_snapshot path =
       try
         let envelope = Yojson.Safe.from_file path in
         let stat = Unix.stat path in
+        let fields = match envelope with `Assoc fields -> fields | _ -> [] in
+        let envelope_payload = List.assoc_opt "payload" fields in
+        let envelope_shaped =
+          List.exists
+            (fun name -> List.mem_assoc name fields)
+            [
+              "schemaVersion";
+              "fetchedAt";
+              "retrievedAt";
+              "payloadDigest";
+              "payload";
+            ]
+        in
         let payload, fetched_at, enveloped =
-          match Normalize.number (Normalize.field "fetchedAt" envelope) with
-          | Some fetched -> (Normalize.field "payload" envelope, fetched, true)
-          | None -> (envelope, stat.st_mtime, false)
+          match
+            ( envelope_shaped,
+              envelope_payload,
+              Normalize.number (Normalize.field "fetchedAt" envelope) )
+          with
+          | true, Some payload, Some fetched -> (payload, fetched, true)
+          | true, _, _ -> failwith "Malformed cache envelope"
+          | false, _, _ -> (envelope, stat.st_mtime, false)
         in
         let digest = payload_digest payload in
         let recorded_digest =
