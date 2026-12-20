@@ -1,9 +1,10 @@
+import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { performance } from "node:perf_hooks";
 import { parseArgs } from "node:util";
 import { brotliCompressSync, constants, gzipSync } from "node:zlib";
 import { chromium } from "@playwright/test";
-import type { CDPSession, Page, Request } from "@playwright/test";
+import type { Browser, CDPSession, Page, Request } from "@playwright/test";
 import { z } from "zod/mini";
 
 const nullableNumber = z.nullable(z.number());
@@ -78,11 +79,14 @@ const daySchema = z.object({
 const { values } = parseArgs({
   options: {
     url: { type: "string", default: "http://127.0.0.1:8088" },
+    compareUrl: { type: "string" },
     date: { type: "string", default: "2026-10-25" },
     history: { type: "string", default: "2026-11-17" },
     traceDir: { type: "string" },
     runs: { type: "string", default: "5" },
+    batches: { type: "string", default: "5" },
     apiRuns: { type: "string", default: "20" },
+    apiStages: { type: "boolean" },
     json: { type: "boolean" },
     help: { type: "boolean" },
   },
@@ -90,8 +94,9 @@ const { values } = parseArgs({
 
 if (values.help) {
   console.log(`node tests/profile-dashboard.ts [--url http://127.0.0.1:8088]
+    [--compareUrl http://127.0.0.1:8089] [--batches 5]
     [--date 2026-10-25] [--history 2026-11-17] [--runs 5] [--apiRuns 20]
-    [--traceDir /tmp/traces] [--json]`);
+    [--apiStages] [--traceDir /tmp/traces] [--json]`);
   process.exit(0);
 }
 
@@ -504,8 +509,8 @@ async function runInteractions(
   }
 
   return {
-    keyboardStepMs: summarizeSamples(keyboardSteps),
-    dragStepMs: summarizeSamples(dragSteps),
+    keyboardSteps,
+    dragSteps,
     dragTotalMs: Number(dragTotalMs.toFixed(2)),
     evidenceOpenMs: Number(evidenceOpenMs.toFixed(2)),
     csvExportMs: Number(csvExportMs.toFixed(2)),
@@ -517,88 +522,289 @@ async function runInteractions(
   };
 }
 
-async function main() {
-  const baseUrl = values.url.replace(/\/$/, "");
-  const runs = Number(values.runs);
-  const apiRuns = Number(values.apiRuns);
-  if (values.traceDir) mkdirSync(values.traceDir, { recursive: true });
+type InteractionSample = Awaited<ReturnType<typeof runInteractions>>;
 
-  const apiSummary = await measureApiWarm(
-    baseUrl,
-    ["2026-03-29", "2026-11-17", "2026-10-25"],
-    apiRuns,
-  );
-
-  const browser = await chromium.launch({ channel: "chromium" });
-  const browserSummary: Record<string, unknown> = {};
-
-  try {
-    for (const profile of profiles) {
-      const navSamples: NavSample[] = [];
-      let interactionSample: Awaited<ReturnType<typeof runInteractions>> | null = null;
-
-      for (let i = 0; i < runs; i++) {
-        const context = await browser.newContext({
-          viewport: profile.viewport,
-          deviceScaleFactor: profile.deviceScaleFactor,
-          isMobile: profile.isMobile,
-          hasTouch: profile.hasTouch,
-        });
-        const page = await context.newPage();
-        const cdp = await context.newCDPSession(page);
-        if (profile.cpuThrottleRate > 1) {
-          await cdp.send("Emulation.setCPUThrottlingRate", { rate: profile.cpuThrottleRate });
-        }
-        if (profile.network) {
-          await cdp.send("Network.enable");
-          await cdp.send("Network.emulateNetworkConditions", profile.network);
-        }
-        await attachTimingProbe(page);
-
-        const nav = await runNavigation(page, `${baseUrl}/?date=${values.date}`);
-        navSamples.push(nav);
-
-        if (i === runs - 1) {
-          const tracePath = values.traceDir
-            ? `${values.traceDir}/${profile.name}-trace.json`
-            : undefined;
-          interactionSample = await runInteractions(page, values.history, cdp, tracePath);
-        }
-        await context.close();
-      }
-
-      browserSummary[profile.name] = {
-        runs,
-        fcpMs: summarizeSamples(navSamples.map((s) => s.fcpMs)),
-        visibleReadingMs: summarizeSamples(navSamples.map((s) => s.visibleReadingMs)),
-        apiStartMs: summarizeSamples(navSamples.map((s) => s.apiStartMs)),
-        apiTtfbMs: summarizeSamples(navSamples.map((s) => s.apiTtfbMs)),
-        apiTransferMs: summarizeSamples(navSamples.map((s) => s.apiTransferMs)),
-        apiEndMs: summarizeSamples(navSamples.map((s) => s.apiEndMs)),
-        jsonParseMs: summarizeSamples(navSamples.map((s) => s.jsonParseMs)),
-        postApiToPaintMs: summarizeSamples(navSamples.map((s) => s.postApiToPaintMs)),
-        svgNodeCount: navSamples[0]?.svgNodeCount ?? 0,
-        domNodeCount: navSamples[0]?.domNodeCount ?? 0,
-        transfers: navSamples[0]?.transfers ?? {},
-        interactions: interactionSample,
-      };
+async function waitApiHealthy(baseUrl: string) {
+  for (let i = 0; i < 60; i++) {
+    try {
+      const res = await fetch(`${baseUrl}/api/health`);
+      if (res.ok) return;
+    } catch {
+      // retry until container is ready
     }
-  } finally {
-    await browser.close();
+    await new Promise((resolve) => setTimeout(resolve, 250));
+  }
+  throw new Error(`API at ${baseUrl} did not become healthy`);
+}
+
+async function measureApiStages(baseUrl: string, dates: string[]) {
+  const coldFetch: Record<string, { ms: number; quarters: number; errors: number }> = {};
+  const diskAssembly: Record<string, { ms: number; quarters: number; errors: number }> = {};
+  const staleRefresh: Record<
+    string,
+    { initialMs: number; revalidatingCount: number; settleMs: number }
+  > = {};
+
+  // 1. Cold upstream fetch: clear /data, restart api
+  execFileSync("docker", [
+    "compose",
+    "exec",
+    "-T",
+    "api",
+    "sh",
+    "-c",
+    "rm -rf /data/* /data/.[!.]* /data/..?* 2>/dev/null || true",
+  ]);
+  execFileSync("docker", ["compose", "restart", "api"]);
+  await waitApiHealthy(baseUrl);
+  for (const date of dates) {
+    const t0 = performance.now();
+    const res = await fetch(`${baseUrl}/api/v1/day?date=${date}`, {
+      headers: { "Accept-Encoding": "gzip" },
+    });
+    const text = await res.text();
+    const ms = Number((performance.now() - t0).toFixed(2));
+    const parsed = daySchema.parse(JSON.parse(text));
+    coldFetch[date] = {
+      ms,
+      quarters: parsed.points.length,
+      errors: parsed.sources.filter((s) => s.error !== null).length,
+    };
   }
 
-  const output = {
-    url: baseUrl,
-    date: values.date,
-    history: values.history,
-    apiWarm: apiSummary,
-    browser: browserSummary,
-  };
+  // 2. Disk-backed cold assembly: restart api while preserving /data
+  execFileSync("docker", ["compose", "restart", "api"]);
+  await waitApiHealthy(baseUrl);
+  for (const date of dates) {
+    const t0 = performance.now();
+    const res = await fetch(`${baseUrl}/api/v1/day?date=${date}`, {
+      headers: { "Accept-Encoding": "gzip" },
+    });
+    const text = await res.text();
+    const ms = Number((performance.now() - t0).toFixed(2));
+    const parsed = daySchema.parse(JSON.parse(text));
+    diskAssembly[date] = {
+      ms,
+      quarters: parsed.points.length,
+      errors: parsed.sources.filter((s) => s.error !== null).length,
+    };
+  }
 
-  if (values.json) {
-    console.log(JSON.stringify(output, null, 2));
-  } else {
-    console.log(JSON.stringify(output, null, 2));
+  // 3. Stale refresh: age fetchedAt in /data, restart api, measure immediate + settle
+  execFileSync("docker", [
+    "compose",
+    "exec",
+    "-T",
+    "api",
+    "sh",
+    "-c",
+    `find /data -type f -name '*.json' -exec sed -i -E 's/"fetchedAt":[0-9.]+/"fetchedAt":1/g' {} +`,
+  ]);
+  execFileSync("docker", ["compose", "restart", "api"]);
+  await waitApiHealthy(baseUrl);
+  for (const date of dates) {
+    const t0 = performance.now();
+    const firstRes = await fetch(`${baseUrl}/api/v1/day?date=${date}`, {
+      headers: { "Accept-Encoding": "gzip" },
+    });
+    const firstParsed = daySchema.parse(JSON.parse(await firstRes.text()));
+    const initialMs = Number((performance.now() - t0).toFixed(2));
+    const revalidatingCount = firstParsed.sources.filter((s) => s.revalidating === true).length;
+
+    let settled = revalidatingCount === 0;
+    let settleMs = initialMs;
+    const deadline = performance.now() + 30_000;
+    while (!settled && performance.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 250));
+      const pollRes = await fetch(`${baseUrl}/api/v1/day?date=${date}`, {
+        headers: { "Accept-Encoding": "gzip" },
+      });
+      const pollParsed = daySchema.parse(JSON.parse(await pollRes.text()));
+      if (pollParsed.sources.every((s) => s.revalidating !== true)) {
+        settled = true;
+        settleMs = Number((performance.now() - t0).toFixed(2));
+      }
+    }
+    staleRefresh[date] = { initialMs, revalidatingCount, settleMs };
+  }
+
+  return { coldFetch, diskAssembly, staleRefresh };
+}
+
+function summarizeProfileSamples(navSamples: NavSample[], interactionSamples: InteractionSample[]) {
+  return {
+    runs: navSamples.length,
+    fcpMs: summarizeSamples(navSamples.map((s) => s.fcpMs)),
+    visibleReadingMs: summarizeSamples(navSamples.map((s) => s.visibleReadingMs)),
+    apiStartMs: summarizeSamples(navSamples.map((s) => s.apiStartMs)),
+    apiTtfbMs: summarizeSamples(navSamples.map((s) => s.apiTtfbMs)),
+    apiTransferMs: summarizeSamples(navSamples.map((s) => s.apiTransferMs)),
+    apiEndMs: summarizeSamples(navSamples.map((s) => s.apiEndMs)),
+    jsonParseMs: summarizeSamples(navSamples.map((s) => s.jsonParseMs)),
+    postApiToPaintMs: summarizeSamples(navSamples.map((s) => s.postApiToPaintMs)),
+    svgNodeCount: navSamples[0]?.svgNodeCount ?? 0,
+    domNodeCount: navSamples[0]?.domNodeCount ?? 0,
+    transfers: navSamples[0]?.transfers ?? {},
+    interactions: {
+      runs: interactionSamples.length,
+      keyboardStepMs: summarizeSamples(interactionSamples.flatMap((s) => s.keyboardSteps)),
+      dragStepMs: summarizeSamples(interactionSamples.flatMap((s) => s.dragSteps)),
+      dragTotalMs: summarizeSamples(interactionSamples.map((s) => s.dragTotalMs)),
+      evidenceOpenMs: summarizeSamples(interactionSamples.map((s) => s.evidenceOpenMs)),
+      csvExportMs: summarizeSamples(interactionSamples.map((s) => s.csvExportMs)),
+      csvBytes: interactionSamples[0]?.csvBytes ?? 0,
+      csvMetadataBytes: interactionSamples[0]?.csvMetadataBytes ?? 0,
+      csvMetadataSharePct: interactionSamples[0]?.csvMetadataSharePct ?? 0,
+      historyLoadMs: summarizeSamples(interactionSamples.map((s) => s.historyLoadMs)),
+    },
+  };
+}
+
+async function collectProfilePass(
+  browser: Browser,
+  baseUrl: string,
+  profile: ProfileConfig,
+  runs: number,
+  tracePrefix?: string,
+) {
+  const navSamples: NavSample[] = [];
+  const interactionSamples: InteractionSample[] = [];
+
+  for (let i = 0; i < runs; i++) {
+    const context = await browser.newContext({
+      viewport: profile.viewport,
+      deviceScaleFactor: profile.deviceScaleFactor,
+      isMobile: profile.isMobile,
+      hasTouch: profile.hasTouch,
+    });
+    const page = await context.newPage();
+    const cdp = await context.newCDPSession(page);
+    if (profile.cpuThrottleRate > 1) {
+      await cdp.send("Emulation.setCPUThrottlingRate", { rate: profile.cpuThrottleRate });
+    }
+    if (profile.network) {
+      await cdp.send("Network.enable");
+      await cdp.send("Network.emulateNetworkConditions", profile.network);
+    }
+    await attachTimingProbe(page);
+
+    const nav = await runNavigation(page, `${baseUrl}/?date=${values.date}`);
+    navSamples.push(nav);
+
+    const tracePath =
+      tracePrefix && i === runs - 1 ? `${tracePrefix}-${profile.name}-trace.json` : undefined;
+    const interaction = await runInteractions(page, values.history, cdp, tracePath);
+    interactionSamples.push(interaction);
+    await context.close();
+  }
+
+  return { navSamples, interactionSamples };
+}
+
+async function main() {
+  const baseUrl = values.url.replace(/\/$/, "");
+  const compareUrl = values.compareUrl?.replace(/\/$/, "");
+  const runs = Number(values.runs);
+  const batches = Number(values.batches);
+  const apiRuns = Number(values.apiRuns);
+  const apiDates = ["2026-03-29", "2026-11-17", "2026-10-25"];
+  if (values.traceDir) mkdirSync(values.traceDir, { recursive: true });
+
+  const apiStages = values.apiStages ? await measureApiStages(baseUrl, apiDates) : undefined;
+  const apiSummary = await measureApiWarm(baseUrl, apiDates, apiRuns);
+
+  const browser = await chromium.launch({ channel: "chromium" });
+  try {
+    if (compareUrl) {
+      const collected: Record<
+        "baseline" | "after",
+        Record<string, { nav: NavSample[]; interactions: InteractionSample[] }>
+      > = { baseline: {}, after: {} };
+      for (const profile of profiles) {
+        collected.baseline[profile.name] = { nav: [], interactions: [] };
+        collected.after[profile.name] = { nav: [], interactions: [] };
+      }
+
+      for (let b = 0; b < batches; b++) {
+        for (const [label, targetUrl] of [
+          ["baseline", compareUrl],
+          ["after", baseUrl],
+        ] as const) {
+          for (const profile of profiles) {
+            const tracePrefix =
+              values.traceDir && b === 0 ? `${values.traceDir}/${label}` : undefined;
+            const pass = await collectProfilePass(browser, targetUrl, profile, runs, tracePrefix);
+            collected[label][profile.name]!.nav.push(...pass.navSamples);
+            collected[label][profile.name]!.interactions.push(...pass.interactionSamples);
+          }
+        }
+      }
+
+      const comparison: Record<string, unknown> = {};
+      for (const profile of profiles) {
+        comparison[profile.name] = {
+          batches,
+          runsPerBatch: runs,
+          baseline: summarizeProfileSamples(
+            collected.baseline[profile.name]!.nav,
+            collected.baseline[profile.name]!.interactions,
+          ),
+          after: summarizeProfileSamples(
+            collected.after[profile.name]!.nav,
+            collected.after[profile.name]!.interactions,
+          ),
+        };
+      }
+
+      console.log(
+        JSON.stringify(
+          {
+            baselineUrl: compareUrl,
+            afterUrl: baseUrl,
+            date: values.date,
+            history: values.history,
+            ...(apiStages ? { apiStages } : {}),
+            apiWarm: apiSummary,
+            comparison,
+          },
+          null,
+          2,
+        ),
+      );
+      return;
+    }
+
+    const browserSummary: Record<string, unknown> = {};
+    for (const profile of profiles) {
+      const pass = await collectProfilePass(
+        browser,
+        baseUrl,
+        profile,
+        runs,
+        values.traceDir ? `${values.traceDir}/profile` : undefined,
+      );
+      browserSummary[profile.name] = summarizeProfileSamples(
+        pass.navSamples,
+        pass.interactionSamples,
+      );
+    }
+
+    console.log(
+      JSON.stringify(
+        {
+          url: baseUrl,
+          date: values.date,
+          history: values.history,
+          ...(apiStages ? { apiStages } : {}),
+          apiWarm: apiSummary,
+          browser: browserSummary,
+        },
+        null,
+        2,
+      ),
+    );
+  } finally {
+    await browser.close();
   }
 }
 
