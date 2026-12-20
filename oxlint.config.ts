@@ -39,15 +39,19 @@ export default defineConfig({
   overrides: [
     {
       files: ["src/**/*.tsx"],
-      rules: { "react/forbid-elements": ["error", { forbid: ["details", "dialog"] }] },
+      rules: { "react/forbid-elements": ["error", { forbid: ["details", "dialog", "a"] }] },
     },
     {
       files: ["src/Disclosure.tsx"],
-      rules: { "react/forbid-elements": ["error", { forbid: ["dialog"] }] },
+      rules: { "react/forbid-elements": ["error", { forbid: ["dialog", "a"] }] },
     },
     {
       files: ["src/Evidence.tsx"],
-      rules: { "react/forbid-elements": ["error", { forbid: ["details"] }] },
+      rules: { "react/forbid-elements": ["error", { forbid: ["details", "a"] }] },
+    },
+    {
+      files: ["src/CommandLink.tsx"],
+      rules: { "react/forbid-elements": ["error", { forbid: ["details", "dialog"] }] },
     },
   ],
   ignorePatterns: ["dist", "node_modules", "backend", "data", "playwright-report", "test-results"],

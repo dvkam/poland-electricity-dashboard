@@ -40,7 +40,7 @@ export const commands = Object.freeze(
   commandSchema.def.options.map((entry) => entry.shape.type.def.values[0]),
 );
 export const navigation = {
-  home: "/",
+  home: "./",
   overview: "#main",
   stories: "#stories-heading",
   compass: "https://www.energetycznykompas.pl/",
@@ -52,11 +52,15 @@ export type Dispatch = (
   options?: { origin?: TriggerPoint; trigger?: HTMLButtonElement },
 ) => CommandResult;
 
+export type EvidenceRequest =
+  | { mode: "general"; origin: TriggerPoint }
+  | { mode: "source"; source: z.infer<typeof source>; origin: TriggerPoint };
+
 export type ViewState = {
   view: "mix" | "demand";
   tariff: Extract<Command, { type: "tariff.select" }>["tariff"] | null;
   disclosures: Record<DisclosureId, boolean>;
-  evidence: { source: z.infer<typeof source> | null; origin: TriggerPoint } | null;
+  evidence: EvidenceRequest | null;
   origins: Partial<Record<DisclosureId | "timeline" | "tariff", TriggerPoint>>;
 };
 
@@ -71,8 +75,10 @@ export const initialView: ViewState = {
 export function reduceView(state: ViewState, action: Command, origin: TriggerPoint): ViewState {
   switch (action.type) {
     case "timeline.view":
+      if (state.view === action.view) return state;
       return { ...state, view: action.view, origins: { ...state.origins, timeline: origin } };
     case "tariff.select":
+      if (state.tariff === action.tariff) return state;
       return { ...state, tariff: action.tariff, origins: { ...state.origins, tariff: origin } };
     case "disclosure.set":
       return {
@@ -81,7 +87,12 @@ export function reduceView(state: ViewState, action: Command, origin: TriggerPoi
         origins: { ...state.origins, [action.id]: origin },
       };
     case "evidence.open":
-      return { ...state, evidence: { source: action.source ?? null, origin } };
+      return {
+        ...state,
+        evidence: action.source
+          ? { mode: "source", source: action.source, origin }
+          : { mode: "general", origin },
+      };
     case "evidence.close":
       return { ...state, evidence: null };
     default:

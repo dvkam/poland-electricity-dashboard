@@ -3,7 +3,7 @@ import type { Dispatch } from "./commands";
 import { ArrowUpRight } from "lucide-react";
 import { useChartWidth } from "./useChartWidth";
 import { HourTicks, QuarterSlider, QuarterTargets } from "./ChartSelection";
-import { intervalLabel, numberLabel } from "./data";
+import { intervalLabel, numberLabel, priceBounds } from "./data";
 import type { Day } from "./data";
 export function PriceChart({
   day,
@@ -14,11 +14,7 @@ export function PriceChart({
   selected: number;
   dispatch: Dispatch;
 }) {
-  const valid = day.points.flatMap((point) => (point.rcePlnMwh === null ? [] : [point.rcePlnMwh]));
-  const min = valid.length ? Math.min(...valid) : null;
-  const max = valid.length ? Math.max(...valid) : null;
-  const low = Math.min(0, min ?? 0);
-  const high = Math.max(100, max ?? 100);
+  const { min, max, low, high } = priceBounds(day.points);
   const y = (value: number) => 135 - ((value - low) / (high - low)) * 112;
   const { ref, width } = useChartWidth<SVGSVGElement>(810);
   const step = (width - 50) / day.points.length;
@@ -67,7 +63,7 @@ export function PriceChart({
         aria-label="Rynkowa Cena Energii dla wybranego dnia. Wybierz kwadrans suwakiem poniżej."
         data-command="interval.select"
       >
-        <line x1="38" x2={width - 12} y1={y(0)} y2={y(0)} stroke="#dce2e8" />
+        <line x1="38" x2={width - 12} y1={y(0)} y2={y(0)} stroke="var(--border-control)" />
         <text x="30" y={y(0) + 4} textAnchor="end" className="axis-label">
           0
         </text>
@@ -80,7 +76,13 @@ export function PriceChart({
               width={step * 0.7}
               height={Math.max(1, Math.abs(y(point.rcePlnMwh) - y(0)))}
               rx="1"
-              fill={index === selected ? "#cf3346" : point.rcePlnMwh < 0 ? "#3f9b8f" : "#eeb5ba"}
+              fill={
+                index === selected
+                  ? "var(--measurement-price-selected)"
+                  : point.rcePlnMwh < 0
+                    ? "var(--measurement-price-negative)"
+                    : "var(--measurement-price-bar)"
+              }
             />
           ),
         )}

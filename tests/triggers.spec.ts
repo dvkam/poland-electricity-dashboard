@@ -84,3 +84,50 @@ test("rapid activation leaves the disclosure in the last requested state", async
   await expect(disclosure.locator(".coverage-grid")).toBeVisible();
   await expect(disclosure.locator(":scope > div")).not.toHaveAttribute("style", /transform-origin/);
 });
+
+test("keyboard Stat evidence opening and quarter slider stay in sync", async ({ page }) => {
+  const priceStat = page.locator(".stat").nth(3);
+  await priceStat.focus();
+  await page.keyboard.press("Enter");
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toBeVisible();
+  await expect(dialog).not.toHaveAttribute("style", /transform-origin/);
+  await expect(dialog.locator('[data-source="prices"]')).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(priceStat).toBeFocused();
+
+  const timelineSlider = page.locator("#timeline-slider");
+  const priceSlider = page.locator("#price-slider");
+  const initialValue = await timelineSlider.inputValue();
+  await timelineSlider.focus();
+  await page.keyboard.press("ArrowLeft");
+  await expect(timelineSlider).toHaveValue(String(Number(initialValue) - 1));
+  await expect(priceSlider).toHaveValue(String(Number(initialValue) - 1));
+});
+
+test("reselecting the active chart mode or tariff does not replay its entrance", async ({
+  page,
+}) => {
+  const revealCount = (panel: Locator) =>
+    panel.evaluate(
+      (element) =>
+        element.getAnimations().filter((animation) => animation.id === "trigger-reveal").length,
+    );
+
+  for (const [button, panel] of [
+    [
+      page.getByRole("button", { name: "Zapotrzebowanie", exact: true }),
+      page.locator(".chart-container"),
+    ],
+    [
+      page.getByRole("button", { name: "Stała · G11", exact: true }),
+      page.locator(".tariff-explanation"),
+    ],
+  ] as const) {
+    await button.click();
+    expect(await revealCount(panel)).toBe(1);
+    await expect.poll(() => revealCount(panel)).toBe(0);
+    await button.click();
+    expect(await revealCount(panel)).toBe(0);
+  }
+});

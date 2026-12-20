@@ -15,8 +15,9 @@ export const fuels = [
 ] as const;
 export type Fuel = (typeof fuels)[number]["key"];
 export const borderCodes = ["DE", "CZ", "SK", "UA", "LT", "SE"] as const;
+export const sourceIds = ["generation", "flows", "prices", "guidance"] as const;
 export const sourceSchema = z.object({
-  id: z.enum(["generation", "flows", "prices", "guidance"]),
+  id: z.enum(sourceIds),
   name: z.string(),
   url: z.url(),
   endpoint: z.url(),
@@ -156,10 +157,75 @@ export function intervalLabel(point: Pick<Point, "start" | "end">): string {
     ? `${start.time}–${end.time} (${start.offset})`
     : `${start.time} ${start.offset}–${end.time} ${end.offset}`;
 }
+export function generationIntervalMinutes(point: Point): number | null {
+  if (!point.generationStart || !point.generationEnd) return null;
+  return (Date.parse(point.generationEnd) - Date.parse(point.generationStart)) / 60_000;
+}
 export function generationIntervalLabel(point: Point): string {
-  if (!point.generationStart || !point.generationEnd) return "Brak pomiaru";
-  const minutes = (Date.parse(point.generationEnd) - Date.parse(point.generationStart)) / 60_000;
+  const minutes = generationIntervalMinutes(point);
+  if (minutes === null || !point.generationStart || !point.generationEnd) return "Brak pomiaru";
   return `${minutes === 60 ? "Średnia godzinowa" : "Średnia 15-minutowa"} · ${intervalLabel({ start: point.generationStart, end: point.generationEnd })}`;
+}
+export function guidanceHourInterval(point: Pick<Point, "start">): { start: string; end: string } {
+  const hour = Math.floor(Date.parse(point.start) / 3_600_000) * 3_600_000;
+  return {
+    start: new Date(hour).toISOString(),
+    end: new Date(hour + 3_600_000).toISOString(),
+  };
+}
+export function mwToGw(value: number | null | undefined): number | null {
+  return value === null || value === undefined ? null : value / 1000;
+}
+export function fuelSharePercent(
+  fuelMw: number | null,
+  totalMw: number | null | undefined,
+): number | null {
+  return fuelMw !== null && totalMw ? (fuelMw / totalMw) * 100 : null;
+}
+export type FlowDirection = "missing" | "import" | "export" | "balanced";
+export function flowDirection(signedImportMw: number | null | undefined): FlowDirection {
+  if (signedImportMw === null || signedImportMw === undefined) return "missing";
+  if (signedImportMw > 0) return "import";
+  if (signedImportMw < 0) return "export";
+  return "balanced";
+}
+export function priceBounds(points: readonly Point[]) {
+  const valid = points.flatMap((point) => (point.rcePlnMwh === null ? [] : [point.rcePlnMwh]));
+  const min = valid.length ? Math.min(...valid) : null;
+  const max = valid.length ? Math.max(...valid) : null;
+  return {
+    min,
+    max,
+    low: Math.min(0, min ?? 0),
+    high: Math.max(100, max ?? 100),
+  };
+}
+export function timelineCeilingMw(points: readonly Point[]): number {
+  const maxValue = Math.max(
+    10_000,
+    ...points.map((point) => Math.max(point.generationMw ?? 0, point.demandMw ?? 0)),
+  );
+  return Math.ceil(maxValue / 5000) * 5000;
+}
+export type SourceDeliveryStatus =
+  | { kind: "revalidating"; label: "Ostatni zapis · aktualizacja w toku" }
+  | { kind: "missing"; label: "Brak danych ze źródła" }
+  | { kind: "stale-cache"; label: "Ostatni dostępny zapis" }
+  | { kind: "cached"; label: "Zapis w pamięci podręcznej" }
+  | { kind: "live"; label: "Odpowiedź źródła" };
+export function sourceDeliveryStatus(source: Source): SourceDeliveryStatus {
+  if (source.revalidating) {
+    return { kind: "revalidating", label: "Ostatni zapis · aktualizacja w toku" };
+  }
+  if (source.fetchedAt === null) {
+    return { kind: "missing", label: "Brak danych ze źródła" };
+  }
+  if (source.cached) {
+    return source.error
+      ? { kind: "stale-cache", label: "Ostatni dostępny zapis" }
+      : { kind: "cached", label: "Zapis w pamięci podręcznej" };
+  }
+  return { kind: "live", label: "Odpowiedź źródła" };
 }
 export const numberLabel = (value: number | null, digits = 1) =>
   value === null
@@ -234,12 +300,28 @@ export function fallbackInterval(points: readonly Point[], now: number) {
   };
 }
 
-export function observationState(point: Point | undefined, date: string, now = Date.now()): string {
-  if (!point || !completedGeneration(point, now)) return "Brak pomiaru";
-  if (date !== today(now)) return "Dane historyczne";
+export type ObservationStatus =
+  | { kind: "missing"; label: "Brak pomiaru" }
+  | { kind: "historical"; label: "Dane historyczne" }
+  | { kind: "delayed"; label: "Dane opóźnione" }
+  | { kind: "current"; label: "Ostatni pomiar" };
+
+export function observationStatus(
+  point: Point | undefined,
+  date: string,
+  now = Date.now(),
+): ObservationStatus {
+  if (!point || !completedGeneration(point, now)) {
+    return { kind: "missing", label: "Brak pomiaru" };
+  }
+  if (date !== today(now)) return { kind: "historical", label: "Dane historyczne" };
   const age = now - Date.parse(point.generationEnd ?? point.end);
-  if (age > 3_600_000) return "Dane opóźnione";
-  return "Ostatni pomiar";
+  if (age > 3_600_000) return { kind: "delayed", label: "Dane opóźnione" };
+  return { kind: "current", label: "Ostatni pomiar" };
+}
+
+export function observationState(point: Point | undefined, date: string, now = Date.now()): string {
+  return observationStatus(point, date, now).label;
 }
 
 export function renewableEnergyWeight(point: Point): number {

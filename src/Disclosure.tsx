@@ -1,18 +1,21 @@
 import { useLayoutEffect, useRef } from "react";
 import type { ReactNode } from "react";
 import { reveal, triggerPoint } from "./triggerMotion";
-import type { DisclosureId, Dispatch, ViewState } from "./commands";
+import type { Dispatch, ViewState } from "./commands";
 
-type Props = {
-  id: DisclosureId;
-  variant: "summary-coverage" | "summary-intervals" | "border-readings";
+export type DisclosureSlot =
+  | { id: "borders"; variant: "border-readings" }
+  | { id: "coverage"; variant: "summary-coverage" }
+  | { id: "solar" | "renewables" | "prices"; variant: "summary-intervals" };
+
+export type DisclosureProps = DisclosureSlot & {
   label: string;
   children: ReactNode;
   ui: ViewState;
   dispatch: Dispatch;
 };
 
-export function Disclosure({ id, variant, label, children, ui, dispatch }: Props) {
+export function Disclosure({ id, variant, label, children, ui, dispatch }: DisclosureProps) {
   const open = ui.disclosures[id];
   const origin = ui.origins[id];
   const panel = useRef<HTMLDivElement>(null);
@@ -20,7 +23,7 @@ export function Disclosure({ id, variant, label, children, ui, dispatch }: Props
     if (open && panel.current) reveal(panel.current, origin ?? null);
   }, [open, origin]);
   return (
-    <details className={variant} open={open}>
+    <details className={`disclosure ${variant}`} open={open}>
       <summary
         data-command="disclosure.set"
         onClick={(e) => {
