@@ -1,3 +1,9 @@
 (executable
  (name main)
+ (modules main)
  (libraries grid cohttp-lwt-unix))
+
+(executable
+ (name archive_tool)
+ (modules archive_tool)
+ (libraries grid unix yojson))

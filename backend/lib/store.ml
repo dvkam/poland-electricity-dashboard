@@ -12,6 +12,11 @@ type resource = {
 
 let directory = Option.value ~default:"../data" (Sys.getenv_opt "DATA_DIR")
 
+let archive_read_only () =
+  match Sys.getenv_opt "ARCHIVE_READ_ONLY" with
+  | Some "1" | Some "true" | Some "yes" -> true
+  | _ -> false
+
 let ensure_directory path =
   try Unix.mkdir path 0o750
   with Unix.Unix_error (Unix.EEXIST, _, _) when Sys.is_directory path -> ()
@@ -252,9 +257,22 @@ let read path =
     | None -> None
   with _ -> None
 
-let save path payload fetched =
+let save ?(endpoint = "") path payload fetched =
+  let source =
+    match Archive.identity_of_path path with
+    | Some identity -> Archive.source_attribution_json ~endpoint identity.feed
+    | None -> `Null
+  in
   let envelope =
-    `Assoc [ ("fetchedAt", `Float fetched); ("payload", payload) ]
+    `Assoc
+      [
+        ("schemaVersion", `Int 2);
+        ("fetchedAt", `Float fetched);
+        ("retrievedAt", `String (Time.iso fetched));
+        ("source", source);
+        ("payloadDigest", `String (Archive.payload_digest payload));
+        ("payload", payload);
+      ]
   in
   (* Exclusive unique names preserve revisions even within the same second.
      Archive first so a successful cache replacement always has a snapshot. *)
@@ -348,6 +366,9 @@ let get_using state ~directory ~fetch ~date ~id ~url =
       state.failures <-
         List.filter (fun (_, (until, _)) -> until > now) state.failures;
       match (previous, List.assoc_opt path state.failures) with
+      | Some old, _ when archive_read_only () -> Lwt.return old
+      | None, _ when archive_read_only () ->
+          Lwt.return (fallback "Przywrócone archiwum nie zawiera tego odczytu.")
       | Some ({ fetched_at = Some t; _ } as old), _
         when now -. t < cache_ttl ~date ~now ->
           Lwt.return old
@@ -361,7 +382,10 @@ let get_using state ~directory ~fetch ~date ~id ~url =
                 >|= fun payload ->
                 require_displayed_section id payload;
                 let fetched_at = state.now () in
-                let error = persist (save path) payload fetched_at in
+                let error =
+                  persist (save ~endpoint:url path) payload fetched_at
+                in
+                state.failures <- List.remove_assoc path state.failures;
                 {
                   payload;
                   fetched_at = Some fetched_at;
@@ -403,54 +427,52 @@ let get_using state ~directory ~fetch ~date ~id ~url =
 let get_with ~directory ~fetch ~date ~id ~url =
   get_using (refresh_state ()) ~directory ~fetch ~date ~id ~url
 
-let get = get_using (refresh_state ()) ~directory ~fetch:request
+let default_state = refresh_state ()
+let get = get_using default_state ~directory ~fetch:request
+
+let retry_reports_from ?(now = Unix.gettimeofday ()) failures =
+  let active = Hashtbl.create 16 in
+  List.iter
+    (fun (path, (until, reason)) ->
+      match Archive.identity_of_path path with
+      | Some identity when until > now -> (
+          match Hashtbl.find_opt active identity.feed with
+          | Some (current, _) when current >= until -> ()
+          | _ -> Hashtbl.replace active identity.feed (until, reason))
+      | _ -> ())
+    failures;
+  Hashtbl.fold
+    (fun feed (until, reason) retries -> (feed, until, reason) :: retries)
+    active []
+
+let retry_reports () = retry_reports_from default_state.failures
+
+let monitor_json () =
+  let now = Unix.gettimeofday () in
+  let retries = retry_reports () in
+  Lwt_preemptive.detach
+    (fun () -> Archive.monitor_json ~directory ~now ~retries ())
+    ()
 
 let source_json resource =
-  let name, note, home =
-    match resource.id with
-    | "generation" ->
-        ( "Energy-Charts · Fraunhofer ISE",
-          "Produkcja publiczna i zapotrzebowanie, według danych ENTSO-E. Nie \
-           przedstawia miksu energii zużywanej w konkretnym domu. Magazyny \
-           pokazujemy oddzielnie od OZE.",
-          "https://www.energy-charts.info/" )
-    | "flows" ->
-        ( "PSE · przepływy fizyczne",
-          "Przepływy na sześciu przekrojach. Sumujemy dodatni kierunek do \
-           Polski i ujemny kierunek z Polski dla każdego przekroju. Strzałka \
-           przedstawia wynik netto. Znacznik raportu wyznacza koniec \
-           kwadransa; przeliczamy go na przedział.",
-          "https://raporty.pse.pl/report/przeplywy-mocy" )
-    | "prices" ->
-        ( "PSE · Rynkowa Cena Energii",
-          "RCE w PLN/MWh. To wskaźnik rynkowy, a nie pełna cena na rachunku \
-           ani uniwersalny indeks każdej umowy dynamicznej. Bez doliczonych \
-           opłat i podatków.",
-          "https://raporty.pse.pl/report/rce-pln" )
-    | _ ->
-        ( "PSE · Energetyczny Kompas",
-          "Oficjalna prognoza zalecanego korzystania z energii. Wykorzystujemy \
-           wyłącznie aktywną wersję publikacji; okres obowiązywania wynosi \
-           godzinę.",
-          "https://www.energetycznykompas.pl/" )
-  in
-  `Assoc
-    [
-      ("id", `String resource.id);
-      ("name", `String name);
-      ("url", `String home);
-      ("endpoint", `String resource.url);
-      ("note", `String note);
-      ("fetchedAt", Normalize.json_time resource.fetched_at);
-      ( "providerGeneratedAt",
-        if resource.id = "generation" then
-          Normalize.publication_time "generated_at" resource.payload
-        else `Null );
-      ("cached", `Bool resource.cached);
-      ("revalidating", `Bool resource.revalidating);
-      ( "error",
-        match resource.error with Some value -> `String value | None -> `Null );
-    ]
+  match Archive.source_attribution_json ~endpoint:resource.url resource.id with
+  | `Assoc fields ->
+      `Assoc
+        (fields
+        @ [
+            ("fetchedAt", Normalize.json_time resource.fetched_at);
+            ( "providerGeneratedAt",
+              if resource.id = "generation" then
+                Normalize.publication_time "generated_at" resource.payload
+              else `Null );
+            ("cached", `Bool resource.cached);
+            ("revalidating", `Bool resource.revalidating);
+            ( "error",
+              match resource.error with
+              | Some value -> `String value
+              | None -> `Null );
+          ])
+  | other -> other
 
 let day_response date resources =
   let payload id =
@@ -483,19 +505,7 @@ let day_response date resources =
     ]
 
 let day_requests date =
-  let pse report extra =
-    "https://api.raporty.pse.pl/api/" ^ report ^ "?$filter="
-    ^ Uri.pct_encode ("business_date eq '" ^ date ^ "'" ^ extra)
-    ^ "&$first=500"
-  in
-  [
-    ( "generation",
-      "https://api.energy-charts.info/v2/public_power?country=pl&start=" ^ date
-      ^ "&end=" ^ date );
-    ("flows", pse "przeplywy-mocy" "");
-    ("prices", pse "rce-pln" "");
-    ("guidance", pse "pdgsz" " and is_active eq true");
-  ]
+  List.map (fun id -> (id, Archive.endpoint ~date id)) Archive.feeds
 
 let stable_until ~date ~now resources =
   let ttl = cache_ttl ~date ~now in

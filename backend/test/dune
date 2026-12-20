@@ -17,3 +17,8 @@
  (name test_day_cache)
  (modules test_day_cache)
  (libraries grid unix yojson))
+
+(test
+ (name test_archive)
+ (modules test_archive)
+ (libraries grid lwt.unix unix yojson))

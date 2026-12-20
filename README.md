@@ -24,7 +24,7 @@ pnpm run dev
 
 Open http://127.0.0.1:5173. See [.env.example](.env.example) for configuration. With Windows Node dependencies and a built WSL backend, PowerShell can also launch both via `./start-local.ps1`. With Docker, run `docker compose up --build` and open http://127.0.0.1:8088.
 
-Local API: `GET /api/health` and `GET /api/v1/day?date=YYYY-MM-DD`. Service health does not imply current provider readings. Keep one backend process per data directory; back up `DATA_DIR` if you need to reproduce readings before the provider revises them.
+Local API: `GET /api/health` and `GET /api/v1/day?date=YYYY-MM-DD`. Service health does not imply current provider readings; the health response includes a per-feed `sources` freshness, retry and archive report. Keep one backend process per data directory; back up `DATA_DIR` if you need to reproduce readings before the provider revises them. See [snapshot recovery](docs/snapshot-archive.md) for retention, compaction and restore drills.
 
 ## Browser interaction API
 
