@@ -125,16 +125,24 @@ let read_snapshot path =
       try
         let envelope = Yojson.Safe.from_file path in
         let stat = Unix.stat path in
-        let payload, fetched_at =
+        let payload, fetched_at, enveloped =
           match Normalize.number (Normalize.field "fetchedAt" envelope) with
-          | Some fetched -> (Normalize.field "payload" envelope, fetched)
-          | None -> (envelope, stat.st_mtime)
+          | Some fetched -> (Normalize.field "payload" envelope, fetched, true)
+          | None -> (envelope, stat.st_mtime, false)
         in
         let digest = payload_digest payload in
+        let recorded_digest =
+          match envelope with
+          | `Assoc fields -> List.assoc_opt "payloadDigest" fields
+          | _ -> None
+        in
         let integrity_ok =
-          match Normalize.string (Normalize.field "payloadDigest" envelope) with
-          | Some recorded -> recorded = digest
-          | None -> true
+          if not enveloped then true
+          else
+            match recorded_digest with
+            | None -> true
+            | Some (`String recorded) -> recorded = digest
+            | Some _ -> false
         in
         if not integrity_ok then None
         else

@@ -260,6 +260,22 @@ let () =
 
 let () =
   with_directory (fun directory ->
+      let date = "2026-10-25" in
+      let path = cache_path directory "prices" date in
+      Store.save path (price_payload 10.) 1_800_000_000.;
+      let snapshot = List.hd (Archive.archived (Archive.scan directory)) in
+      (match Yojson.Safe.from_file snapshot.path with
+      | `Assoc fields ->
+          Yojson.Safe.to_file snapshot.path
+            (`Assoc
+               (("payloadDigest", `Int 0)
+               :: List.remove_assoc "payloadDigest" fields))
+      | _ -> assert false);
+      check "malformed checksums are rejected"
+        (Archive.archived (Archive.scan directory) = []))
+
+let () =
+  with_directory (fun directory ->
       Store.save
         (cache_path directory "prices" "2026-10-25")
         (price_payload 10.) 1_800_000_000.;
