@@ -21,15 +21,21 @@ let callback _ request _body =
   else
     match Uri.path uri with
     | "/api/health" ->
-        Grid.Store.monitor_json () >>= fun archive ->
-        json
-          (`Assoc
-             [
-               ("status", `String "ok");
-               ("service", `String "prad-polski-ocaml");
-               ("ocaml", `String Sys.ocaml_version);
-               ("sources", archive);
-             ])
+        Lwt.catch
+          (fun () ->
+            Grid.Store.monitor_json () >>= fun archive ->
+            json
+              (`Assoc
+                 [
+                   ("status", `String "ok");
+                   ("service", `String "prad-polski-ocaml");
+                   ("ocaml", `String Sys.ocaml_version);
+                   ("sources", archive);
+                 ]))
+          (fun error ->
+            prerr_endline ("Health monitor failed: " ^ Printexc.to_string error);
+            json ~status:`Service_unavailable
+              (`Assoc [ ("error", `String "Health monitor unavailable") ]))
     | "/api/v1/day" ->
         let date =
           Option.value
