@@ -22,7 +22,14 @@ import { downloadCsv } from "./exportDay";
 import { Evidence } from "./Evidence";
 import { CommandLink } from "./CommandLink";
 import { Stat } from "./Stat";
-import { commandSchema, disclosureIds, initialView, navigation, reduceView } from "./commands";
+import {
+  commandSchema,
+  disclosureIds,
+  homeHref,
+  initialView,
+  navigation,
+  reduceView,
+} from "./commands";
 import type { CommandResult, Dispatch, ViewState } from "./commands";
 import { DailySummary } from "./DailySummary";
 import { summarize } from "./daySummary";
@@ -305,7 +312,7 @@ export function App() {
           if (action.to === "stories" && !data) {
             return { ok: false, error: "Day summary is not available" };
           }
-          const href = navigation[action.to];
+          const href = action.to === "home" ? homeHref() : navigation[action.to];
           if (action.to === "compass" || action.newTab) window.open(href, "_blank", "noreferrer");
           else window.location.assign(href);
           break;
@@ -391,7 +398,7 @@ export function App() {
         <div className="header-inner">
           <CommandLink
             className="brand"
-            href={navigation.home}
+            href={homeHref()}
             label="Prąd Polski — strona główna"
             command={{ type: "navigate", to: "home" }}
             dispatch={dispatch}

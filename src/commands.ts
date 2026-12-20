@@ -40,11 +40,14 @@ export const commands = Object.freeze(
   commandSchema.def.options.map((entry) => entry.shape.type.def.values[0]),
 );
 export const navigation = {
-  home: "./",
   overview: "#main",
   stories: "#stories-heading",
   compass: "https://www.energetycznykompas.pl/",
 } as const;
+
+export function homeHref() {
+  return window.location.origin + window.location.pathname;
+}
 
 export type CommandResult = { ok: true } | { ok: false; error: string };
 export type Dispatch = (

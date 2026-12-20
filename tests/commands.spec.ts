@@ -520,10 +520,28 @@ test("evidence, downloads and navigation share browser-visible effects", async (
 
 test("home navigation stays inside the deployed base path", async ({ page }) => {
   const home = page.getByRole("link", { name: /strona główna/ });
-  await page.goto(readingPath("/poland-electricity-dashboard/", autumnDate, firstAutumnStart));
+  for (const base of ["/", "/poland-electricity-dashboard", "/poland-electricity-dashboard/"]) {
+    await page.goto(readingPath(base, autumnDate, firstAutumnStart));
+    await expect(home).toBeVisible();
+    await home.click();
+    await page.waitForURL((url) => url.pathname === base && url.search === "" && url.hash === "");
+  }
+
+  const crafted = new URL(
+    readingPath("/", autumnDate, firstAutumnStart),
+    new URL(page.url()).origin,
+  );
+  crafted.pathname = "//evil.com";
+  await page.goto(crafted.href);
   await expect(home).toBeVisible();
   await home.click();
-  await expect(page).toHaveURL(/\/poland-electricity-dashboard\/$/);
+  await page.waitForURL(
+    (url) =>
+      url.origin === crafted.origin &&
+      url.pathname === "//evil.com" &&
+      url.search === "" &&
+      !url.hash,
+  );
 });
 
 test("plain link clicks dispatch while all primary click modifiers keep browser defaults", async ({
