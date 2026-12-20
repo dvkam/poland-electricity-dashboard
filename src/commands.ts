@@ -37,11 +37,14 @@ export type DisclosureId = z.infer<typeof disclosures>;
 export const disclosureIds = disclosures.options;
 export const commands = Object.freeze(commandSchema.options.map((entry) => entry.shape.type.value));
 export const navigation = {
-  home: "./",
   overview: "#main",
   stories: "#stories-heading",
   compass: "https://www.energetycznykompas.pl/",
 } as const;
+
+export function homePath() {
+  return window.location.pathname;
+}
 
 export type CommandResult = { ok: true } | { ok: false; error: string };
 export type Dispatch = (
