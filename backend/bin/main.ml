@@ -21,7 +21,7 @@ let callback _ request _body =
   else
     match Uri.path uri with
     | "/api/health" ->
-        let archive = Grid.Store.monitor_json () in
+        Grid.Store.monitor_json () >>= fun archive ->
         json
           (`Assoc
              [
@@ -94,7 +94,8 @@ let () =
     >>= archive_maintenance_loop
   in
   Lwt.async refresh_loop;
-  Lwt.async archive_maintenance_loop;
+  if not (Grid.Store.archive_read_only ()) then
+    Lwt.async archive_maintenance_loop;
   Lwt_main.run
     ( Lwt_unix.bind socket (Unix.ADDR_INET (address, port)) >>= fun () ->
       Lwt_unix.listen socket 128;

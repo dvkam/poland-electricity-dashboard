@@ -113,6 +113,11 @@ let identity_of_path path = identity_of_filename (Filename.basename path)
 let payload_digest payload =
   Digest.BLAKE256.(to_hex (string (Yojson.Safe.to_string payload)))
 
+let precise_iso seconds =
+  match Ptime.of_float_s seconds with
+  | Some time -> Ptime.to_rfc3339 ~frac_s:6 ~tz_offset_s:0 time
+  | None -> invalid_arg "Invalid timestamp"
+
 let read_snapshot path =
   match identity_of_path path with
   | None -> None
@@ -125,16 +130,24 @@ let read_snapshot path =
           | Some fetched -> (Normalize.field "payload" envelope, fetched)
           | None -> (envelope, stat.st_mtime)
         in
-        Some
-          {
-            path;
-            identity;
-            fetched_at;
-            payload;
-            bytes = stat.st_size;
-            digest = payload_digest payload;
-            source = Normalize.field "source" envelope;
-          }
+        let digest = payload_digest payload in
+        let integrity_ok =
+          match Normalize.string (Normalize.field "payloadDigest" envelope) with
+          | Some recorded -> recorded = digest
+          | None -> true
+        in
+        if not integrity_ok then None
+        else
+          Some
+            {
+              path;
+              identity;
+              fetched_at;
+              payload;
+              bytes = stat.st_size;
+              digest;
+              source = Normalize.field "source" envelope;
+            }
       with _ -> None)
 
 let scan directory =
@@ -180,6 +193,15 @@ let oldest snapshots =
           if snapshot.fetched_at <= best.fetched_at then snapshot else best)
         first rest
 
+let newest snapshots =
+  match snapshots with
+  | [] -> invalid_arg "newest: empty snapshot list"
+  | first :: rest ->
+      List.fold_left
+        (fun best snapshot ->
+          if snapshot.fetched_at >= best.fetched_at then snapshot else best)
+        first rest
+
 let disk_stats snapshots =
   let archive = archived snapshots in
   let active =
@@ -191,7 +213,7 @@ let disk_stats snapshots =
   let duplicate_bytes =
     List.fold_left
       (fun total group ->
-        let retained = oldest group in
+        let retained = newest group in
         total + sum_bytes group - retained.bytes)
       0 groups
   in
@@ -294,7 +316,10 @@ let percentile fraction values =
       Some (List.nth sorted index)
 
 let round_tenth value =
-  Float.of_int (int_of_float ((value *. 10.) +. 0.5)) /. 10.
+  let scaled =
+    if value >= 0. then (value *. 10.) +. 0.5 else (value *. 10.) -. 0.5
+  in
+  Float.of_int (int_of_float scaled) /. 10.
 
 let delay_stats_json samples =
   let optional_json = function
@@ -325,40 +350,86 @@ let generation_intervals date payload =
         | Some 60. -> 3600.
         | _ -> 900.
       in
-      Normalize.list (Normalize.field "unix_seconds" normalized)
-      |> List.filter_map (fun value ->
-          match Normalize.number value with
-          | Some start -> Some (start, start +. duration)
-          | None -> None)
+      let valid_times =
+        Normalize.list (Normalize.field "unix_seconds" normalized)
+        |> List.filter_map Normalize.number
+      in
+      Normalize.list (Normalize.field "data" payload)
+      |> List.filter_map (fun row ->
+          match Normalize.timestamp "timestamp" row with
+          | Some start
+            when List.mem start valid_times
+                 &&
+                 match Normalize.field "values" row with
+                 | `Assoc fields ->
+                     fields <> []
+                     && List.for_all
+                          (fun (_, value) ->
+                            Option.is_some (Normalize.number value))
+                          fields
+                 | _ -> false ->
+              Some (start, start +. duration)
+          | _ -> None)
   with Invalid_argument _ -> []
+
+let latest_revised_rows rows key =
+  let index = Hashtbl.create 128 in
+  List.iter
+    (fun row ->
+      match
+        (Normalize.timestamp "dtime_utc" row, Normalize.publication_instant row)
+      with
+      | Some time, Some publication -> (
+          match key time row with
+          | None -> ()
+          | Some key -> (
+              match Hashtbl.find_opt index key with
+              | Some (previous, _) when Ptime.compare publication previous <= 0
+                ->
+                  ()
+              | _ -> Hashtbl.replace index key (publication, row)))
+      | _ -> ())
+    rows;
+  Hashtbl.fold (fun _ (_, row) acc -> row :: acc) index []
 
 let pse_intervals feed payload =
   let rows = Normalize.list (Normalize.field "value" payload) in
   match feed with
   | "prices" ->
-      List.filter_map
-        (fun row ->
-          match Normalize.timestamp "dtime_utc" row with
-          | Some finish -> Some (finish -. 900., finish)
-          | None -> None)
-        rows
-  | "guidance" ->
-      List.filter_map
-        (fun row ->
-          match Normalize.timestamp "dtime_utc" row with
-          | Some start when Normalize.field "is_active" row = `Bool true ->
-              Some (start, start +. 3600.)
+      latest_revised_rows rows (fun time _ -> Some time)
+      |> List.filter_map (fun row ->
+          match
+            ( Normalize.timestamp "dtime_utc" row,
+              Normalize.number (Normalize.field "rce_pln" row) )
+          with
+          | Some finish, Some _ -> Some (finish -. 900., finish)
           | _ -> None)
-        rows
+  | "guidance" ->
+      latest_revised_rows rows (fun time _ -> Some time)
+      |> List.filter_map (fun row ->
+          match
+            ( Normalize.timestamp "dtime_utc" row,
+              Normalize.number (Normalize.field "usage_fcst" row),
+              Normalize.field "is_active" row )
+          with
+          | Some start, Some _, `Bool true -> Some (start, start +. 3600.)
+          | _ -> None)
   | "flows" ->
+      let rows =
+        latest_revised_rows rows (fun time row ->
+            Option.map
+              (fun section -> (time, section))
+              (Normalize.string (Normalize.field "section_code" row)))
+      in
       let sections = Hashtbl.create 128 in
       List.iter
         (fun row ->
           match
             ( Normalize.timestamp "dtime_utc" row,
-              Normalize.string (Normalize.field "section_code" row) )
+              Normalize.string (Normalize.field "section_code" row),
+              Normalize.number (Normalize.field "value" row) )
           with
-          | Some finish, Some section
+          | Some finish, Some section, Some _
             when List.exists
                    (fun border ->
                      section = border ^ "-PL" || section = "PL-" ^ border)
@@ -706,7 +777,7 @@ let restore_day ~source_directory ~target_directory ~date =
       ("restoredFiles", `Int (List.length reports));
     ]
 
-let existing_indexed_times directory =
+let existing_indexed_entries directory =
   let path = Filename.concat directory "archive-retention-index.json" in
   let indexed = Hashtbl.create 128 in
   (try
@@ -723,14 +794,19 @@ let existing_indexed_times directory =
                Normalize.list (Normalize.field "retrievalTimes" edition)
                |> List.filter_map Normalize.string
              in
-             Hashtbl.replace indexed (feed, date, digest) times
+             Hashtbl.replace indexed (feed, date, digest) (edition, times)
          | _ -> ())
    with _ -> ());
   indexed
 
+let retrieval_time_value value =
+  match Time.parse_time value with
+  | Some time -> Ptime.to_float_s time
+  | None -> 0.
+
 let compact ~directory =
   let snapshots = archived (scan directory) in
-  let indexed_times = existing_indexed_times directory in
+  let indexed_entries = existing_indexed_entries directory in
   let groups = Hashtbl.create 128 in
   List.iter
     (fun snapshot ->
@@ -740,6 +816,7 @@ let compact ~directory =
       let existing = Option.value ~default:[] (Hashtbl.find_opt groups key) in
       Hashtbl.replace groups key (snapshot :: existing))
     snapshots;
+  let merged_keys = Hashtbl.create 128 in
   let entries = ref [] in
   let reclaimed = ref 0 in
   let duplicates = ref 0 in
@@ -749,17 +826,25 @@ let compact ~directory =
       let sorted =
         List.sort (fun a b -> Float.compare a.fetched_at b.fetched_at) group
       in
-      (* Keep the first retrieval of an exact duplicate edition: it is the
-         earliest availability evidence. The index records every later retrieval. *)
-      let retained = List.hd sorted in
+      (* Keep the newest retrieval of an exact duplicate edition so recovery
+         follows the latest provider state, including a revert to an earlier
+         payload. The index records every earlier retrieval time. *)
+      let retained = List.hd (List.rev sorted) in
+      let key = (feed, date, digest) in
+      Hashtbl.replace merged_keys key true;
       let current_times =
-        List.map (fun snapshot -> Time.iso snapshot.fetched_at) sorted
+        List.map (fun snapshot -> precise_iso snapshot.fetched_at) sorted
       in
       let prior_times =
-        Option.value ~default:[]
-          (Hashtbl.find_opt indexed_times (feed, date, digest))
+        match Hashtbl.find_opt indexed_entries key with
+        | Some (_, times) -> times
+        | None -> []
       in
-      let times = List.sort_uniq String.compare (prior_times @ current_times) in
+      let times =
+        List.sort_uniq String.compare (prior_times @ current_times)
+        |> List.sort (fun a b ->
+            Float.compare (retrieval_time_value a) (retrieval_time_value b))
+      in
       List.iter
         (fun snapshot ->
           if snapshot.path <> retained.path then begin
@@ -783,6 +868,10 @@ let compact ~directory =
           ]
         :: !entries)
     groups;
+  Hashtbl.iter
+    (fun key (edition, _) ->
+      if not (Hashtbl.mem merged_keys key) then entries := edition :: !entries)
+    indexed_entries;
   let index =
     `Assoc
       [

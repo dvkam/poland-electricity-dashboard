@@ -430,30 +430,29 @@ let get_with ~directory ~fetch ~date ~id ~url =
 let default_state = refresh_state ()
 let get = get_using default_state ~directory ~fetch:request
 
-let retry_reports () =
-  List.fold_left
-    (fun retries (path, (until, reason)) ->
+let retry_reports_from ?(now = Unix.gettimeofday ()) failures =
+  let active = Hashtbl.create 16 in
+  List.iter
+    (fun (path, (until, reason)) ->
       match Archive.identity_of_path path with
-      | Some identity
-        when not
-               (List.exists (fun (feed, _, _) -> feed = identity.feed) retries)
-        ->
-          retries @ [ (identity.feed, until, reason) ]
-      | _ -> retries)
-    [] default_state.failures
+      | Some identity when until > now -> (
+          match Hashtbl.find_opt active identity.feed with
+          | Some (current, _) when current >= until -> ()
+          | _ -> Hashtbl.replace active identity.feed (until, reason))
+      | _ -> ())
+    failures;
+  Hashtbl.fold
+    (fun feed (until, reason) retries -> (feed, until, reason) :: retries)
+    active []
 
-let monitor_cache : (float * Yojson.Safe.t) ref = ref (0., `Null)
+let retry_reports () = retry_reports_from default_state.failures
 
 let monitor_json () =
   let now = Unix.gettimeofday () in
-  match !monitor_cache with
-  | generated, json when now -. generated < 60. -> json
-  | _ ->
-      let json =
-        Archive.monitor_json ~directory ~now ~retries:(retry_reports ()) ()
-      in
-      monitor_cache := (now, json);
-      json
+  let retries = retry_reports () in
+  Lwt_preemptive.detach
+    (fun () -> Archive.monitor_json ~directory ~now ~retries ())
+    ()
 
 let source_json resource =
   match Archive.source_attribution_json ~endpoint:resource.url resource.id with
