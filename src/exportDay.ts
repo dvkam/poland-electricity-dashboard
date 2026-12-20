@@ -1,5 +1,11 @@
-import { borderCodes, fuels } from "./data";
-import type { Day, SourceId } from "./data";
+import {
+  borderCodes,
+  fuels,
+  generationIntervalMinutes,
+  guidanceHourInterval,
+  sourceIds,
+} from "./data";
+import type { Day } from "./data";
 
 type Cell = string | number | boolean | null | undefined;
 
@@ -8,13 +14,6 @@ function csvCell(value: Cell): string {
   if (typeof value !== "string") return String(value);
   return /[",\r\n]/.test(value) ? '"' + value.replaceAll('"', '""') + '"' : value;
 }
-
-const sourceIds = [
-  "generation",
-  "flows",
-  "prices",
-  "guidance",
-] as const satisfies readonly SourceId[];
 
 export function dayCsv(day: Day): string {
   const header = [
@@ -66,14 +65,9 @@ export function dayCsv(day: Day): string {
     }),
   ];
   const rows = day.points.map((p) => {
-    const generationMinutes =
-      p.generationStart && p.generationEnd
-        ? (Date.parse(p.generationEnd) - Date.parse(p.generationStart)) / 60_000
-        : null;
-    const hour =
-      p.guidance !== null || p.guidancePublishedAt !== null
-        ? Math.floor(Date.parse(p.start) / 3_600_000) * 3_600_000
-        : null;
+    const generationMinutes = generationIntervalMinutes(p);
+    const guidance =
+      p.guidance !== null || p.guidancePublishedAt !== null ? guidanceHourInterval(p) : null;
     const flows = new Map(p.flows.map((flow) => [flow.country, flow]));
     return [
       p.start,
@@ -90,8 +84,8 @@ export function dayCsv(day: Day): string {
       p.pumpingMw,
       p.pricePublishedAt,
       p.guidance,
-      hour === null ? null : new Date(hour).toISOString(),
-      hour === null ? null : new Date(hour + 3_600_000).toISOString(),
+      guidance?.start ?? null,
+      guidance?.end ?? null,
       p.guidancePublishedAt,
       ...borderCodes.flatMap((code) => {
         const flow = flows.get(code);

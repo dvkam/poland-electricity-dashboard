@@ -1,103 +1,14 @@
 import { Disclosure } from "./Disclosure";
 import { memo } from "react";
-import type { DisclosureId, Dispatch, ViewState } from "./commands";
+import type { Dispatch, ViewState } from "./commands";
 import { ArrowUpRight, Leaf, Sun, Zap } from "lucide-react";
-import {
-  completedGeneration,
-  intervalLabel,
-  numberLabel,
-  renewableEnergyShare,
-  renewableEnergyWeight,
-} from "./data";
-import type { Day, Point } from "./data";
+import { intervalLabel, mwToGw, numberLabel } from "./data";
+import type { Day } from "./data";
+import { coveredTime } from "./daySummary";
+import type { DaySummary, Reading } from "./daySummary";
 import "./coverage.css";
 
-type Interval = Pick<Point, "start" | "end">;
-type Reading = Interval & { index: number };
-const hoursFormat = new Intl.NumberFormat("pl-PL", { maximumFractionDigits: 2 });
-
-function coveredTime(quarters: number, dayQuarters: number) {
-  return `${hoursFormat.format(quarters / 4)} z ${dayQuarters / 4} godz.`;
-}
-
-function generationInterval(point: Point): Interval {
-  return { start: point.generationStart ?? point.start, end: point.generationEnd ?? point.end };
-}
-
-function readings(
-  points: readonly Point[],
-  included: (point: Point) => boolean,
-  generation: boolean,
-) {
-  const intervals: Reading[] = [];
-  points.forEach((point, index) => {
-    if (!included(point)) return;
-    const { start, end } = generation ? generationInterval(point) : point;
-    if (intervals.at(-1)?.start !== start) intervals.push({ index, start, end });
-  });
-  return intervals;
-}
-
-function coverage(
-  points: readonly Point[],
-  present: (point: Point) => boolean,
-  sourceInterval: (point: Point) => Interval = (point) => point,
-) {
-  const gaps: Interval[] = [];
-  let latest: Point | undefined;
-  let count = 0;
-  for (const point of points) {
-    if (present(point)) {
-      latest = point;
-      count++;
-    } else {
-      const gap = gaps.at(-1);
-      if (gap?.end === point.start) gap.end = point.end;
-      else gaps.push({ start: point.start, end: point.end });
-    }
-  }
-  return { count, latest: latest && sourceInterval(latest), gaps };
-}
-
-function guidanceInterval(point: Point): Interval {
-  const hour = Math.floor(Date.parse(point.start) / 3_600_000) * 3_600_000;
-  return { start: new Date(hour).toISOString(), end: new Date(hour + 3_600_000).toISOString() };
-}
-
-export function summarize(points: readonly Point[], now: number) {
-  const complete = (p: Point) => completedGeneration(p, now);
-  const solar = (p: Point) => complete(p) && p.generation.solar !== null;
-  const eligible = (p: Point) => complete(p) && renewableEnergyWeight(p) > 0;
-  const price = (p: Point) => p.rcePlnMwh !== null;
-  const solarValues = points.filter(solar).map((p) => p.generation.solar!);
-  const prices = points.filter(price).map((p) => p.rcePlnMwh!);
-  const peak = solarValues.length ? Math.max(...solarValues) : null;
-  const minimum = prices.length ? Math.min(...prices) : null;
-  const renewable = points.filter(eligible);
-  return {
-    peak,
-    minimum,
-    share: renewableEnergyShare(renewable),
-    solarCount: solarValues.length,
-    priceCount: prices.length,
-    renewableCount: renewable.length,
-    peaks: readings(points, (p) => solar(p) && p.generation.solar === peak, true),
-    minima: readings(points, (p) => price(p) && p.rcePlnMwh === minimum, false),
-    contributors: readings(points, eligible, true),
-    feeds: [
-      {
-        name: "Łączna produkcja",
-        ...coverage(points, (p) => complete(p) && p.generationMw !== null, generationInterval),
-      },
-      { name: "Cena RCE", ...coverage(points, price) },
-      { name: "Saldo sześciu granic", ...coverage(points, (p) => p.netImportMw !== null) },
-      {
-        name: "Wskazanie Kompasu",
-        ...coverage(points, (p) => p.guidance !== null, guidanceInterval),
-      },
-    ],
-  };
-}
+type IntervalDisclosureId = "solar" | "renewables" | "prices";
 
 function IntervalLinks({
   items,
@@ -109,7 +20,7 @@ function IntervalLinks({
 }: {
   items: Reading[];
   title: string;
-  id: DisclosureId;
+  id: IntervalDisclosureId;
   focus: "timeline" | "price";
   ui: ViewState;
   dispatch: Dispatch;
@@ -153,7 +64,7 @@ export const DailySummary = memo(function DailySummary({
   dispatch,
 }: {
   day: Day;
-  summary: ReturnType<typeof summarize>;
+  summary: DaySummary;
   ui: ViewState;
   dispatch: Dispatch;
 }) {
@@ -172,7 +83,7 @@ export const DailySummary = memo(function DailySummary({
           <h3>
             {summary.peak === null
               ? "Brak pomiarów PV"
-              : numberLabel(summary.peak / 1000, 2) + " GW ze słońca"}
+              : numberLabel(mwToGw(summary.peak), 2) + " GW ze słońca"}
           </h3>
           <p>Najwyższa średnia moc PV. Zakończone pomiary obejmują {time(summary.solarCount)}</p>
           <IntervalLinks

@@ -21,9 +21,11 @@ import type { TriggerClick } from "./triggerMotion";
 import { downloadCsv } from "./exportDay";
 import { Evidence } from "./Evidence";
 import { CommandLink } from "./CommandLink";
+import { Stat } from "./Stat";
 import { commandSchema, disclosureIds, initialView, navigation, reduceView } from "./commands";
 import type { CommandResult, Dispatch, ViewState } from "./commands";
-import { DailySummary, summarize } from "./DailySummary";
+import { DailySummary } from "./DailySummary";
+import { summarize } from "./daySummary";
 import { FlowMap } from "./FlowMap";
 import { Timeline } from "./Timeline";
 import { PriceChart } from "./PriceChart";
@@ -34,61 +36,21 @@ import { earliestDate, readingIndex, shareReadingHref } from "./readingLink";
 import {
   dateLabel,
   fallbackInterval,
+  fuelSharePercent,
   fullTime,
   intervalLabel,
   generationIntervalLabel,
   fuels,
   latestIndex,
+  mwToGw,
   numberLabel,
-  observationState,
+  observationStatus,
   shiftDate,
   tariffCopy,
   today,
 } from "./data";
 import type { Point, SourceId, Tariff } from "./data";
 
-function Stat({
-  title,
-  value,
-  unit,
-  detail,
-  icon,
-  accent,
-  onClick,
-  period,
-}: {
-  title: string;
-  value: string;
-  unit: string;
-  period?: string | undefined;
-  detail: string;
-  icon: React.ReactNode;
-  accent?: boolean;
-  onClick: (event: TriggerClick) => void;
-}) {
-  return (
-    <button
-      type="button"
-      className={`stat panel ${accent ? "stat-renewable" : ""}`}
-      data-command="evidence.open"
-      onClick={onClick}
-    >
-      <span className="stat-heading">
-        {title}
-        <span className="stat-icon">{icon}</span>
-      </span>
-      <span className="stat-value">
-        {value}
-        <small>{unit}</small>
-      </span>
-      {period && <span className="stat-detail">{period}</span>}
-      <span className="stat-detail">
-        {detail}
-        <ArrowUpRight size={14} />
-      </span>
-    </button>
-  );
-}
 function Mix({ point }: { point: Point | undefined }) {
   return (
     <section className="panel mix-panel">
@@ -102,8 +64,7 @@ function Mix({ point }: { point: Point | undefined }) {
       <div className="mix-list">
         {fuels.map((fuel) => {
           const value = point?.generation[fuel.key] ?? null;
-          const share =
-            value !== null && point?.generationMw ? (value / point.generationMw) * 100 : null;
+          const share = fuelSharePercent(value, point?.generationMw);
           return (
             <div className="mix-row" key={fuel.key}>
               <span className="mix-label">
@@ -114,7 +75,7 @@ function Mix({ point }: { point: Point | undefined }) {
                 <span style={{ width: (share ?? 0) + "%", background: fuel.color }} />
               </div>
               <b>
-                {numberLabel(value === null ? null : value / 1000, 2)} <small>GW</small>
+                {numberLabel(mwToGw(value), 2)} <small>GW</small>
               </b>
               <span className="mix-percent">{numberLabel(share, 1)}%</span>
             </div>
@@ -270,9 +231,11 @@ export function App() {
   const point = data?.points[selected];
   const shareHref = point ? shareReadingHref(new URL(window.location.href), date, point) : null;
   const latestPoint = latest === null ? undefined : data?.points[latest];
-  const status =
-    fallback?.label ??
-    (data ? observationState(latestPoint, date, now) : "Brak danych dla wybranego dnia");
+  const observation = data
+    ? observationStatus(latestPoint, date, now)
+    : ({ kind: "missing", label: "Brak danych dla wybranego dnia" } as const);
+  const statusLabel = fallback?.label ?? observation.label;
+  const statusDotClass = observation.kind === "delayed" ? "delayed" : !latestPoint ? "missing" : "";
   const dispatch = useCallback<Dispatch>(
     (input, options) => {
       const parsed = commandSchema.safeParse(input);
@@ -400,7 +363,9 @@ export function App() {
       view: ui.view,
       tariff: ui.tariff,
       disclosures: ui.disclosures,
-      evidence: ui.evidence && { source: ui.evidence.source },
+      evidence: ui.evidence
+        ? { source: ui.evidence.mode === "source" ? ui.evidence.source : null }
+        : null,
     }),
     [data, date, error, followingLatest, latest, loading, selected, ui],
   );
@@ -525,10 +490,8 @@ export function App() {
         </div>
         <div className="status-strip">
           <div>
-            <span
-              className={`status-dot ${status === "Dane opóźnione" ? "delayed" : !latestPoint ? "missing" : ""}`}
-            />
-            <span>{loading && !data ? "Pobieranie danych ze źródeł" : status}</span>
+            <span className={`status-dot ${statusDotClass}`} />
+            <span>{loading && !data ? "Pobieranie danych ze źródeł" : statusLabel}</span>
             {latestPoint && (
               <span className="muted" title={fullTime(latestPoint.end)}>
                 · {generationIntervalLabel(latestPoint)}
@@ -615,26 +578,19 @@ export function App() {
             <div className="stats-grid">
               <Stat
                 title="Zapotrzebowanie"
-                value={numberLabel(
-                  point?.demandMw === null || point?.demandMw === undefined
-                    ? null
-                    : point.demandMw / 1000,
-                  2,
-                )}
+                value={mwToGw(point?.demandMw)}
+                digits={2}
                 unit="GW"
                 detail="Moc pobierana z systemu"
                 icon={<Activity size={19} />}
                 period={point ? generationIntervalLabel(point) : undefined}
-                onClick={(event) => evidence(event, "generation")}
+                source="generation"
+                onOpen={evidence}
               />
               <Stat
                 title="Raportowana produkcja netto"
-                value={numberLabel(
-                  point?.generationMw === null || point?.generationMw === undefined
-                    ? null
-                    : point.generationMw / 1000,
-                  2,
-                )}
+                value={mwToGw(point?.generationMw)}
+                digits={2}
                 unit="GW"
                 detail={
                   point?.generationMw == null
@@ -643,25 +599,30 @@ export function App() {
                 }
                 icon={<Zap size={19} />}
                 period={point ? generationIntervalLabel(point) : undefined}
-                onClick={(event) => evidence(event, "generation")}
+                source="generation"
+                onOpen={evidence}
               />
               <Stat
                 title="Udział OZE"
-                value={numberLabel(point?.renewablePercent ?? null, 1)}
+                value={point?.renewablePercent ?? null}
+                digits={1}
                 unit="%"
                 detail="W produkcji publicznej · Energy-Charts"
                 icon={<Leaf size={19} />}
-                accent
+                tone="renewable"
                 period={point ? generationIntervalLabel(point) : undefined}
-                onClick={(event) => evidence(event, "generation")}
+                source="generation"
+                onOpen={evidence}
               />
               <Stat
                 title="Rynkowa cena energii"
-                value={numberLabel(point?.rcePlnMwh ?? null, 2)}
+                value={point?.rcePlnMwh ?? null}
+                digits={2}
                 unit="zł/MWh"
                 detail="RCE · nie cena na rachunku"
                 icon={<span className="currency-icon">zł</span>}
-                onClick={(event) => evidence(event, "prices")}
+                source="prices"
+                onOpen={evidence}
               />
             </div>
             <div className="primary-grid">

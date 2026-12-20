@@ -49,11 +49,15 @@ export type Dispatch = (
   options?: { origin?: TriggerPoint; trigger?: HTMLButtonElement },
 ) => CommandResult;
 
+export type EvidenceRequest =
+  | { mode: "general"; origin: TriggerPoint }
+  | { mode: "source"; source: z.infer<typeof source>; origin: TriggerPoint };
+
 export type ViewState = {
   view: "mix" | "demand";
   tariff: Extract<Command, { type: "tariff.select" }>["tariff"] | null;
   disclosures: Record<DisclosureId, boolean>;
-  evidence: { source: z.infer<typeof source> | null; origin: TriggerPoint } | null;
+  evidence: EvidenceRequest | null;
   origins: Partial<Record<DisclosureId | "timeline" | "tariff", TriggerPoint>>;
 };
 
@@ -80,7 +84,12 @@ export function reduceView(state: ViewState, action: Command, origin: TriggerPoi
         origins: { ...state.origins, [action.id]: origin },
       };
     case "evidence.open":
-      return { ...state, evidence: { source: action.source ?? null, origin } };
+      return {
+        ...state,
+        evidence: action.source
+          ? { mode: "source", source: action.source, origin }
+          : { mode: "general", origin },
+      };
     case "evidence.close":
       return { ...state, evidence: null };
     default:

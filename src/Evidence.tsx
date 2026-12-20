@@ -1,26 +1,23 @@
 import { useLayoutEffect, useRef } from "react";
 import { reveal } from "./triggerMotion";
 import { CommandLink } from "./CommandLink";
-import type { Dispatch, ViewState } from "./commands";
+import type { Dispatch, EvidenceRequest } from "./commands";
 import { ArrowUpRight, Database, X } from "lucide-react";
-import { fullTime, intervalLabel, generationIntervalLabel } from "./data";
+import { fullTime, intervalLabel, generationIntervalLabel, sourceDeliveryStatus } from "./data";
 import type { Day, Point } from "./data";
-export function Evidence({
-  request,
-  day,
-  point,
-  dispatch,
-  restoreFocus,
-}: {
-  request: ViewState["evidence"];
+
+export type EvidenceProps = {
+  request: EvidenceRequest | null;
   day: Day | null;
   point: Point | undefined;
   dispatch: Dispatch;
   restoreFocus: () => void;
-}) {
+};
+
+export function Evidence({ request, day, point, dispatch, restoreFocus }: EvidenceProps) {
   const dialog = useRef<HTMLDialogElement>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
-  const focus = request?.source;
+  const focus = request?.mode === "source" ? request.source : null;
   useLayoutEffect(() => {
     const element = dialog.current;
     if (request && element) {
@@ -107,17 +104,7 @@ export function Evidence({
               </div>
               <div>
                 <dt>Sposób dostarczenia</dt>
-                <dd>
-                  {source.revalidating
-                    ? "Ostatni zapis · aktualizacja w toku"
-                    : source.fetchedAt === null
-                      ? "Brak danych ze źródła"
-                      : source.cached
-                        ? source.error
-                          ? "Ostatni dostępny zapis"
-                          : "Zapis w pamięci podręcznej"
-                        : "Odpowiedź źródła"}
-                </dd>
+                <dd>{sourceDeliveryStatus(source).label}</dd>
               </div>
             </dl>
             {source.error && <p className="source-error">{source.error}</p>}
