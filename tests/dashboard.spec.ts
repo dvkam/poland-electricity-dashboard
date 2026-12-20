@@ -425,6 +425,7 @@ test("mobile secondary text and chart ticks contrast with their panels; evidence
   await expect(dialog).not.toBeVisible();
   await expect(trigger).toBeFocused();
   for (const target of [
+    page.getByRole("link", { name: /strona główna/ }),
     page.getByRole("button", { name: "Odśwież", exact: true }),
     page.locator("#timeline-slider"),
     page.locator("#price-slider"),

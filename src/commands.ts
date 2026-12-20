@@ -37,7 +37,7 @@ export type DisclosureId = z.infer<typeof disclosures>;
 export const disclosureIds = disclosures.options;
 export const commands = Object.freeze(commandSchema.options.map((entry) => entry.shape.type.value));
 export const navigation = {
-  home: "/",
+  home: "./",
   overview: "#main",
   stories: "#stories-heading",
   compass: "https://www.energetycznykompas.pl/",
@@ -68,8 +68,10 @@ export const initialView: ViewState = {
 export function reduceView(state: ViewState, action: Command, origin: TriggerPoint): ViewState {
   switch (action.type) {
     case "timeline.view":
+      if (state.view === action.view) return state;
       return { ...state, view: action.view, origins: { ...state.origins, timeline: origin } };
     case "tariff.select":
+      if (state.tariff === action.tariff) return state;
       return { ...state, tariff: action.tariff, origins: { ...state.origins, tariff: origin } };
     case "disclosure.set":
       return {

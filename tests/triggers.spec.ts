@@ -84,3 +84,30 @@ test("rapid activation leaves the disclosure in the last requested state", async
   await expect(disclosure.locator(".coverage-grid")).toBeVisible();
   await expect(disclosure.locator(":scope > div")).not.toHaveAttribute("style", /transform-origin/);
 });
+
+test("reselecting the active chart mode or tariff does not replay its entrance", async ({
+  page,
+}) => {
+  const revealCount = (panel: Locator) =>
+    panel.evaluate(
+      (element) =>
+        element.getAnimations().filter((animation) => animation.id === "trigger-reveal").length,
+    );
+
+  for (const [button, panel] of [
+    [
+      page.getByRole("button", { name: "Zapotrzebowanie", exact: true }),
+      page.locator(".chart-container"),
+    ],
+    [
+      page.getByRole("button", { name: "Stała · G11", exact: true }),
+      page.locator(".tariff-explanation"),
+    ],
+  ] as const) {
+    await button.click();
+    expect(await revealCount(panel)).toBe(1);
+    await expect.poll(() => revealCount(panel)).toBe(0);
+    await button.click();
+    expect(await revealCount(panel)).toBe(0);
+  }
+});
