@@ -52,8 +52,8 @@ export function Timeline({ day, selected, view, origin, dispatch }: Props) {
         let base = 0;
         fuels.forEach((fuel, fuelIndex) => {
           const value = point.generation[fuel.key] ?? 0;
-          if (value <= 0) return;
           base += value;
+          if (value <= 0) return;
           const rectY = toY(base).toFixed(2);
           const rectH = ((value / nextCeiling) * plotHeight).toFixed(2);
           nextFuelPaths[fuelIndex] += `M${x},${rectY}h${barWidth}v${rectH}h-${barWidth}Z`;
