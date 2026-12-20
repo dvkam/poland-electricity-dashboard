@@ -21,12 +21,14 @@ let callback _ request _body =
   else
     match Uri.path uri with
     | "/api/health" ->
+        let archive = Grid.Store.monitor_json () in
         json
           (`Assoc
              [
                ("status", `String "ok");
                ("service", `String "prad-polski-ocaml");
                ("ocaml", `String Sys.ocaml_version);
+               ("sources", archive);
              ])
     | "/api/v1/day" ->
         let date =
@@ -78,7 +80,21 @@ let () =
         Lwt.return_unit)
     >>= fun () -> Lwt_unix.sleep 300. >>= refresh_loop
   in
+  let rec archive_maintenance_loop () =
+    Lwt_unix.sleep 86400. >>= fun () ->
+    Lwt.catch
+      (fun () ->
+        Lwt_preemptive.detach
+          (fun () ->
+            ignore (Grid.Archive.compact ~directory:Grid.Store.directory))
+          ())
+      (fun error ->
+        prerr_endline ("Archive compaction failed: " ^ Printexc.to_string error);
+        Lwt.return_unit)
+    >>= archive_maintenance_loop
+  in
   Lwt.async refresh_loop;
+  Lwt.async archive_maintenance_loop;
   Lwt_main.run
     ( Lwt_unix.bind socket (Unix.ADDR_INET (address, port)) >>= fun () ->
       Lwt_unix.listen socket 128;
