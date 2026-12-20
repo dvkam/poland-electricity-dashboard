@@ -437,6 +437,26 @@ let () =
            = `Int 8))
 
 let () =
+  with_directory (fun directory ->
+      let date = "2026-10-25" in
+      let path = cache_path directory "generation" date in
+      let first, _ = Option.get (Time.bounds date) in
+      let finish = first +. 900. in
+      Store.save path (generation_payload date) (finish +. 600.);
+      Store.save path (generation_payload date) (finish +. 3000.);
+      ignore (Archive.compact ~directory);
+      let report = Archive.monitor_json ~directory ~now:(finish +. 3060.) () in
+      let generation =
+        Normalize.list (Normalize.field "feeds" report)
+        |> List.find (fun feed ->
+            Normalize.field "id" feed = `String "generation")
+      in
+      check "compacted generation keeps first retrieval delay sample"
+        (Normalize.field "p50"
+           (Normalize.field "observedPublicationDelayMinutes" generation)
+        = `Float 10.))
+
+let () =
   let now = 1_800_000_000. in
   let expired =
     ( cache_path "data" "prices" "2026-10-25",

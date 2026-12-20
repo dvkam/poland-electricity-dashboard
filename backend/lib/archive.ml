@@ -505,8 +505,54 @@ let source_snapshot_json snapshot =
             :: List.remove_assoc "endpoint" fields))
   | _ -> source_attribution_json ~endpoint feed
 
+let existing_indexed_entries directory =
+  let path = Filename.concat directory "archive-retention-index.json" in
+  let indexed = Hashtbl.create 128 in
+  (try
+     let index = Yojson.Safe.from_file path in
+     Normalize.list (Normalize.field "editions" index)
+     |> List.iter (fun edition ->
+         match
+           ( Normalize.string (Normalize.field "feed" edition),
+             Normalize.string (Normalize.field "date" edition),
+             Normalize.string (Normalize.field "payloadDigest" edition) )
+         with
+         | Some feed, Some date, Some digest ->
+             let times =
+               Normalize.list (Normalize.field "retrievalTimes" edition)
+               |> List.filter_map Normalize.string
+             in
+             Hashtbl.replace indexed (feed, date, digest) (edition, times)
+         | _ -> ())
+   with _ -> ());
+  indexed
+
+let retrieval_time_opt value =
+  match Time.parse_time value with
+  | Some time -> Some (Ptime.to_float_s time)
+  | None -> None
+
+let retrieval_time_value value =
+  match retrieval_time_opt value with Some time -> time | None -> 0.
+
 let monitor_json ~directory ~now ?(retries = []) () =
   let snapshots = scan directory in
+  let indexed_entries = existing_indexed_entries directory in
+  let edition_fetched_at feed snapshot =
+    let key = (feed, snapshot.identity.date, snapshot.digest) in
+    match Hashtbl.find_opt indexed_entries key with
+    | None -> snapshot.fetched_at
+    | Some (_, times) ->
+        let first_indexed =
+          List.fold_left
+            (fun earliest time ->
+              match retrieval_time_opt time with
+              | Some value when value < earliest -> value
+              | _ -> earliest)
+            snapshot.fetched_at times
+        in
+        first_indexed
+  in
   let feed_json feed =
     let feed_snapshots = snapshots_for feed snapshots in
     let archive, active, disk = disk_stats feed_snapshots in
@@ -514,7 +560,8 @@ let monitor_json ~directory ~now ?(retries = []) () =
       feed_snapshots |> digest_groups |> List.map oldest
       |> List.filter_map (fun snapshot ->
           percentile 0.95
-            (publication_delay_samples feed ~fetched_at:snapshot.fetched_at
+            (publication_delay_samples feed
+               ~fetched_at:(edition_fetched_at feed snapshot)
                snapshot.payload))
     in
     let warning, critical = freshness_thresholds feed samples in
@@ -776,33 +823,6 @@ let restore_day ~source_directory ~target_directory ~date =
       ("storageBytes", `Int (sum_bytes (scan target_directory)));
       ("restoredFiles", `Int (List.length reports));
     ]
-
-let existing_indexed_entries directory =
-  let path = Filename.concat directory "archive-retention-index.json" in
-  let indexed = Hashtbl.create 128 in
-  (try
-     let index = Yojson.Safe.from_file path in
-     Normalize.list (Normalize.field "editions" index)
-     |> List.iter (fun edition ->
-         match
-           ( Normalize.string (Normalize.field "feed" edition),
-             Normalize.string (Normalize.field "date" edition),
-             Normalize.string (Normalize.field "payloadDigest" edition) )
-         with
-         | Some feed, Some date, Some digest ->
-             let times =
-               Normalize.list (Normalize.field "retrievalTimes" edition)
-               |> List.filter_map Normalize.string
-             in
-             Hashtbl.replace indexed (feed, date, digest) (edition, times)
-         | _ -> ())
-   with _ -> ());
-  indexed
-
-let retrieval_time_value value =
-  match Time.parse_time value with
-  | Some time -> Ptime.to_float_s time
-  | None -> 0.
 
 let compact ~directory =
   let snapshots = archived (scan directory) in
