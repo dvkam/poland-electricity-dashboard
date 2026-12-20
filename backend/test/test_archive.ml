@@ -288,6 +288,16 @@ let () =
         (not
            (List.exists
               (fun snapshot -> snapshot.Archive.identity.active)
+              (Archive.scan directory)));
+      Store.save path (price_payload 10.) 1_800_000_000.;
+      (match Yojson.Safe.from_file path with
+      | `Assoc fields ->
+          Yojson.Safe.to_file path (`Assoc (List.remove_assoc "payload" fields))
+      | _ -> assert false);
+      check "payloadless envelopes are not legacy payloads"
+        (not
+           (List.exists
+              (fun snapshot -> snapshot.Archive.identity.active)
               (Archive.scan directory))))
 
 let () =
