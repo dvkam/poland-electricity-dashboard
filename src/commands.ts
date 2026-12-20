@@ -42,8 +42,8 @@ export const navigation = {
   compass: "https://www.energetycznykompas.pl/",
 } as const;
 
-export function homePath() {
-  return window.location.pathname;
+export function homeHref() {
+  return window.location.origin + window.location.pathname;
 }
 
 export type CommandResult = { ok: true } | { ok: false; error: string };

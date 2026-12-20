@@ -25,7 +25,7 @@ import { Stat } from "./Stat";
 import {
   commandSchema,
   disclosureIds,
-  homePath,
+  homeHref,
   initialView,
   navigation,
   reduceView,
@@ -312,7 +312,7 @@ export function App() {
           if (action.to === "stories" && !data) {
             return { ok: false, error: "Day summary is not available" };
           }
-          const href = action.to === "home" ? homePath() : navigation[action.to];
+          const href = action.to === "home" ? homeHref() : navigation[action.to];
           if (action.to === "compass" || action.newTab) window.open(href, "_blank", "noreferrer");
           else window.location.assign(href);
           break;
@@ -398,7 +398,7 @@ export function App() {
         <div className="header-inner">
           <CommandLink
             className="brand"
-            href={homePath()}
+            href={homeHref()}
             label="Prąd Polski — strona główna"
             command={{ type: "navigate", to: "home" }}
             dispatch={dispatch}
