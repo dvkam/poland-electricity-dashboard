@@ -9,6 +9,35 @@
       content="Zobacz produkcję, zapotrzebowanie, ceny i przepływy energii w Polsce. Dane ze źródłami i jasnym wyjaśnieniem."
     />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <script>
+      (function () {
+        var today = new Intl.DateTimeFormat("en-CA", {
+          timeZone: "Europe/Warsaw",
+          year: "numeric",
+          month: "2-digit",
+          day: "2-digit",
+        }).format(new Date());
+        var param = new URLSearchParams(window.location.search).get("date");
+        var valid =
+          param &&
+          /^\d{4}-\d{2}-\d{2}$/.test(param) &&
+          !Number.isNaN(Date.parse(param + "T00:00:00Z")) &&
+          new Date(param + "T00:00:00Z").toISOString().slice(0, 10) === param &&
+          param >= "2024-06-14" &&
+          param <= today;
+        var date = valid ? param : today;
+        var controller = new AbortController();
+        window.__initialDayFetch = {
+          date: date,
+          controller: controller,
+          promise: fetch("/api/v1/day?date=" + encodeURIComponent(date), {
+            signal: controller.signal,
+          }),
+        };
+      })();
+    </script>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
       rel="stylesheet"
       href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;450;500;550;600;650;700&amp;family=Manrope:wght@400;500;600;650;700;750;800&amp;display=swap"

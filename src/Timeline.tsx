@@ -1,4 +1,4 @@
-import { useLayoutEffect } from "react";
+import { useLayoutEffect, useMemo } from "react";
 import { reveal, triggerPoint } from "./triggerMotion";
 import type { Dispatch, ViewState } from "./commands";
 import { ChartNoAxesCombined } from "lucide-react";
@@ -29,21 +29,54 @@ export function Timeline({ day, selected, view, origin, dispatch }: Props) {
   const bottom = 29;
   const plotWidth = width - left - right;
   const plotHeight = height - top - bottom;
-  const ceiling = timelineCeilingMw(points);
-  const step = plotWidth / points.length;
-  const y = (value: number) => top + plotHeight - (value / ceiling) * plotHeight;
-  const demandSegments: string[] = [];
-  let current = "";
-  points.forEach((point, index) => {
-    if (point.demandMw === null) {
-      if (current) demandSegments.push(current);
-      current = "";
-    } else {
-      current += (current ? " L" : "M") + (left + index * step) + "," + y(point.demandMw);
-      current += " L" + (left + (index + 1) * step) + "," + y(point.demandMw);
+  const { ceiling, step, fuelPaths, missingPath, demandSegments } = useMemo(() => {
+    const nextCeiling = timelineCeilingMw(points);
+    const nextStep = plotWidth / points.length;
+    const toY = (value: number) => top + plotHeight - (value / nextCeiling) * plotHeight;
+    const barWidth = (nextStep + 0.3).toFixed(2);
+    const missingWidth = nextStep.toFixed(2);
+    const plotHeightFixed = plotHeight.toFixed(2);
+    const nextFuelPaths: string[] = fuels.map(() => "");
+    let nextMissingPath = "";
+    if (view === "mix") {
+      points.forEach((point, index) => {
+        const x = (left + index * nextStep).toFixed(2);
+        if (point.generationMw === null) {
+          nextMissingPath += `M${x},${top}h${missingWidth}v${plotHeightFixed}h-${missingWidth}Z`;
+          return;
+        }
+        let base = 0;
+        fuels.forEach((fuel, fuelIndex) => {
+          const value = point.generation[fuel.key] ?? 0;
+          base += value;
+          if (value <= 0) return;
+          const rectY = toY(base).toFixed(2);
+          const rectH = ((value / nextCeiling) * plotHeight).toFixed(2);
+          nextFuelPaths[fuelIndex] += `M${x},${rectY}h${barWidth}v${rectH}h-${barWidth}Z`;
+        });
+      });
     }
-  });
-  if (current) demandSegments.push(current);
+    const nextDemandSegments: string[] = [];
+    let current = "";
+    points.forEach((point, index) => {
+      if (point.demandMw === null) {
+        if (current) nextDemandSegments.push(current);
+        current = "";
+      } else {
+        current += (current ? " L" : "M") + (left + index * nextStep) + "," + toY(point.demandMw);
+        current += " L" + (left + (index + 1) * nextStep) + "," + toY(point.demandMw);
+      }
+    });
+    if (current) nextDemandSegments.push(current);
+    return {
+      ceiling: nextCeiling,
+      step: nextStep,
+      fuelPaths: nextFuelPaths,
+      missingPath: nextMissingPath,
+      demandSegments: nextDemandSegments,
+    };
+  }, [points, plotWidth, plotHeight, view]);
+  const y = (value: number) => top + plotHeight - (value / ceiling) * plotHeight;
   return (
     <section className="panel timeline-panel" aria-labelledby="timeline-heading">
       <div className="panel-heading">
@@ -104,39 +137,13 @@ export function Timeline({ day, selected, view, origin, dispatch }: Props) {
           <text x={left - 10} y={15} textAnchor="end" className="axis-label">
             GW
           </text>
+          {view === "mix" && missingPath && (
+            <path d={missingPath} fill="url(#no-data)" opacity={0.5} />
+          )}
           {view === "mix" &&
-            points.map((point, index) => {
-              let base = 0;
-              if (point.generationMw === null)
-                return (
-                  <rect
-                    key={point.start}
-                    x={left + index * step}
-                    y={top}
-                    width={step}
-                    height={plotHeight}
-                    fill="url(#no-data)"
-                    opacity={0.5}
-                  />
-                );
-              return (
-                <g key={point.start}>
-                  {fuels.map((fuel) => {
-                    const value = point.generation[fuel.key] ?? 0;
-                    base += value;
-                    return (
-                      <rect
-                        key={fuel.key}
-                        x={left + index * step}
-                        y={y(base)}
-                        width={step + 0.3}
-                        height={Math.max(0, (value / ceiling) * plotHeight)}
-                        fill={fuel.color}
-                      />
-                    );
-                  })}
-                </g>
-              );
+            fuels.map((fuel, fuelIndex) => {
+              const d = fuelPaths[fuelIndex];
+              return d ? <path key={fuel.key} d={d} fill={fuel.color} /> : null;
             })}
           {demandSegments.map((path) => (
             <path

@@ -1,11 +1,12 @@
-import { z } from "zod";
+import { z } from "zod/mini";
 import { sourceSchema } from "./data";
 import type { TriggerPoint } from "./triggerMotion";
 
-const disclosures = z.enum(["borders", "coverage", "solar", "renewables", "prices"]);
+const disclosureList = ["borders", "coverage", "solar", "renewables", "prices"] as const;
+const disclosures = z.enum(disclosureList);
 const destinations = z.enum(["home", "overview", "stories", "compass"]);
 const source = sourceSchema.shape.id;
-const command = <T extends string, S extends z.ZodRawShape>(type: T, shape: S) =>
+const command = <T extends string, S extends Record<string, z.ZodMiniType>>(type: T, shape: S) =>
   z.strictObject({ ...shape, type: z.literal(type) });
 
 export const commandSchema = z.discriminatedUnion("type", [
@@ -16,10 +17,10 @@ export const commandSchema = z.discriminatedUnion("type", [
   command("day.refresh", {}),
   command("day.retry", {}),
   command("interval.select", {
-    index: z.int().nonnegative(),
-    focus: z.enum(["timeline", "price"]).optional(),
+    index: z.int().check(z.nonnegative()),
+    focus: z.optional(z.enum(["timeline", "price"])),
   }),
-  command("interval.preview", { index: z.int().nonnegative() }),
+  command("interval.preview", { index: z.int().check(z.nonnegative()) }),
   command("interval.latest", {}),
   command("interval.share", {}),
   command("timeline.view", { view: z.enum(["mix", "demand"]) }),
@@ -28,14 +29,16 @@ export const commandSchema = z.discriminatedUnion("type", [
   command("evidence.open", { source: z.optional(source) }),
   command("evidence.close", {}),
   command("csv.download", {}),
-  command("navigate", { to: destinations, newTab: z.boolean().optional() }),
+  command("navigate", { to: destinations, newTab: z.optional(z.boolean()) }),
   command("source.open", { source, link: z.enum(["provider", "endpoint"]) }),
 ]);
 
 export type Command = z.infer<typeof commandSchema>;
 export type DisclosureId = z.infer<typeof disclosures>;
-export const disclosureIds = disclosures.options;
-export const commands = Object.freeze(commandSchema.options.map((entry) => entry.shape.type.value));
+export const disclosureIds = [...disclosureList];
+export const commands = Object.freeze(
+  commandSchema.def.options.map((entry) => entry.shape.type.def.values[0]),
+);
 export const navigation = {
   home: "./",
   overview: "#main",
