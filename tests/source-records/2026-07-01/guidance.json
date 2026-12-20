@@ -1,0 +1,16 @@
+{
+  "value": [
+    {
+      "dtime": "2026-07-01 12:00",
+      "dtime_utc": "2026-07-01 10:00",
+      "is_active": true,
+      "usage_fcst": 1,
+      "valid_to_ts": null,
+      "business_date": "2026-07-01",
+      "valid_from_ts": "2026-07-01 22:33:53.062",
+      "publication_ts": "2026-07-01 22:33:53.062",
+      "publication_ts_utc": "2026-07-01 20:33:53.062",
+      "total_power_demand": null
+    }
+  ]
+}

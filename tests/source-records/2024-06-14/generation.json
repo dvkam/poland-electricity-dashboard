@@ -1,0 +1,117 @@
+{
+  "schema_version": "2.0",
+  "endpoint": "public_power",
+  "country": "pl",
+  "bidding_zone": null,
+  "timezone": "Europe/Warsaw",
+  "resolution": "PT1H",
+  "interval_minutes": 60,
+  "unit": "MW",
+  "generated_at": "2026-12-20T03:08:12+01:00",
+  "available_from": "2024-06-14T00:00:00+02:00",
+  "available_until": "2024-06-14T23:00:00+02:00",
+  "series": [
+    {
+      "id": "cross_border_electricity_trading",
+      "name": "Cross border electricity trading"
+    },
+    {
+      "id": "hydro_run_of_river",
+      "name": "Hydro Run-of-River"
+    },
+    {
+      "id": "biomass",
+      "name": "Biomass"
+    },
+    {
+      "id": "fossil_brown_coal_lignite",
+      "name": "Fossil brown coal / lignite"
+    },
+    {
+      "id": "fossil_hard_coal",
+      "name": "Fossil hard coal"
+    },
+    {
+      "id": "fossil_oil",
+      "name": "Fossil oil"
+    },
+    {
+      "id": "fossil_coal_derived_gas",
+      "name": "Fossil coal-derived gas"
+    },
+    {
+      "id": "fossil_gas",
+      "name": "Fossil gas"
+    },
+    {
+      "id": "hydro_water_reservoir",
+      "name": "Hydro water reservoir"
+    },
+    {
+      "id": "hydro_pumped_storage",
+      "name": "Hydro pumped storage"
+    },
+    {
+      "id": "others",
+      "name": "Others"
+    },
+    {
+      "id": "other_renewables",
+      "name": "Other renewables"
+    },
+    {
+      "id": "wind_onshore",
+      "name": "Wind onshore"
+    },
+    {
+      "id": "solar",
+      "name": "Solar"
+    },
+    {
+      "id": "load",
+      "name": "Load"
+    },
+    {
+      "id": "residual_load",
+      "name": "Residual load"
+    },
+    {
+      "id": "renewable_share_of_load",
+      "name": "Renewable share of load",
+      "unit": "%"
+    },
+    {
+      "id": "renewable_share_of_generation",
+      "name": "Renewable share of generation",
+      "unit": "%"
+    }
+  ],
+  "data": [
+    {
+      "timestamp": "2024-06-14T00:00:00+02:00",
+      "values": {
+        "cross_border_electricity_trading": 549.0,
+        "hydro_run_of_river": 125.1,
+        "biomass": 342.1,
+        "fossil_brown_coal_lignite": 4707.7,
+        "fossil_hard_coal": 7823.0,
+        "fossil_oil": 224.3,
+        "fossil_coal_derived_gas": 184.5,
+        "fossil_gas": 1251.0,
+        "hydro_water_reservoir": 41.6,
+        "hydro_pumped_storage": 0.0,
+        "others": 643.7,
+        "other_renewables": 56.6,
+        "wind_onshore": 299.8,
+        "solar": 0.0,
+        "load": 16295.3,
+        "residual_load": 15995.5,
+        "renewable_share_of_load": 5.3,
+        "renewable_share_of_generation": 5.5
+      }
+    }
+  ],
+  "attributes": {},
+  "license": "CC BY 4.0 (creativecommons.org/licenses/by/4.0), attribution: energy-charts.info",
+  "deprecated": false
+}

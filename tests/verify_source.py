@@ -58,10 +58,12 @@ def verify(day, directory):
         "other": ["others", "fossil_oil", "other_renewables"],
     }
     declared = {entry["id"] for entry in power["series"]}
-    if date == "2024-06-14":
-        # Before these series were published, as documented for this archive.
-        for group in ("wind", "storage"):
-            categories[group] = [key for key in categories[group] if key in declared]
+    if "2024-06-14" <= date <= "2026-06-30" and "wind_offshore" not in declared:
+        # Before Energy-Charts declared wind_offshore on 2026-07-01.
+        categories["wind"] = [key for key in categories["wind"] if key != "wind_offshore"]
+    if "2024-06-14" <= date <= "2026-09-30" and "battery" not in declared:
+        # Before Energy-Charts declared battery on 2026-10-01.
+        categories["storage"] = [key for key in categories["storage"] if key != "battery"]
     known = set().union(*categories.values(), {"load", "residual_load", "cross_border_electricity_trading",
         "renewable_share_of_generation", "renewable_share_of_load", "hydro_pumped_storage_consumption",
         "battery_consumption"})

@@ -212,7 +212,38 @@ let () =
     | Some n -> abs_float (n -. 715.7) < 0.001
     | None -> false);
   check "missing outgoing counterpart invalidates national net"
-    (get "netImportMw" (first (List.tl observed)) = `Null)
+    (get "netImportMw" (first (List.tl observed)) = `Null);
+  let with_nonzero_dob =
+    [
+      flow "CZ-PL" 0.;
+      flow "PL-CZ" (-230.2);
+      flow "DE-PL" 1576.7;
+      flow "PL-DE" 0.;
+      flow "LT-PL" 21.2;
+      flow "PL-LT" 0.;
+      flow "SE-PL" 0.;
+      flow "PL-SE" 0.;
+      flow "SK-PL" 0.;
+      flow "PL-SK" (-341.831);
+      flow "UA-PL" 128.265;
+      flow "PL-UA" (-184.1);
+      flow "UA_DOB-PL" 128.265;
+      flow "PL-UA_DOB" 0.;
+    ]
+  in
+  let dob_point = first with_nonzero_dob in
+  let ukraine =
+    Normalize.list (get "flows" dob_point)
+    |> List.find (fun flow -> get "country" flow = `String "UA")
+  in
+  check "nonzero auxiliary UA_DOB is not double-counted in UA or national net"
+    ((match num (get "signedImportMw" ukraine) with
+       | Some n -> abs_float (n -. -55.835) < 0.001
+       | None -> false)
+    &&
+    match num (get "netImportMw" dob_point) with
+    | Some n -> abs_float (n -. 970.034) < 0.001
+    | None -> false)
 
 let () =
   let series name value =
@@ -426,7 +457,7 @@ let () =
         ("hourly source covers DST day " ^ date)
         (List.for_all (fun p -> get "generationMw" p = `Float 1500.) points))
     [ "2026-03-29"; "2026-10-25" ];
-  let inventory ?(date = "2024-06-15") ids =
+  let inventory ?(date = "2026-10-01") ?(null_ids = []) ids =
     let raw = source 15 [ Option.get (Time.bounds date) |> fst ] in
     let raw =
       `Assoc
@@ -442,7 +473,13 @@ let () =
                        get "timestamp"
                          (List.hd (Normalize.list (get "data" raw))) );
                      ( "values",
-                       `Assoc (List.map (fun id -> (id, `Float 100.)) ids) );
+                       `Assoc
+                         (List.map
+                            (fun id ->
+                              ( id,
+                                if List.mem id null_ids then `Null
+                                else `Float 100. ))
+                            ids) );
                    ];
                ] );
          ]
@@ -462,15 +499,33 @@ let () =
   let ids = List.map fst Normalize.production_ids in
   check "unclassified series blocks fuel total"
     (get "generationMw" (inventory ("new_fuel" :: ids)) = `Null);
-  check "missing offshore series blocks unverified total"
-    (get "generationMw" (inventory (List.filter (( <> ) "wind_offshore") ids))
+  check "missing offshore series blocks total from 2026-07-01 onward"
+    (get "generationMw"
+       (inventory ~date:"2026-07-01" (List.filter (( <> ) "wind_offshore") ids))
     = `Null);
   let without_battery = List.filter (( <> ) "battery") ids in
-  check "missing battery hides partial storage figure"
-    (get "storage" (get "generation" (inventory without_battery)) = `Null);
+  check "missing battery hides partial storage figure from 2026-10-01 onward"
+    (get "storage" (get "generation" (inventory without_battery)) = `Null
+    && get "generationMw" (inventory without_battery) = `Null);
   let old_ids = List.filter (( <> ) "wind_offshore") without_battery in
-  check "verified historical inventory totals only reported fuels"
-    (get "generationMw" (inventory ~date:"2024-06-14" old_ids) = `Float 1300.);
+  check "unverified pre-2024-06-14 omission keeps total blank"
+    (get "generationMw" (inventory ~date:"2024-06-13" old_ids) = `Null);
+  check "verified 2024-06-14..2026-06-30 inventory totals 13 reported fuels"
+    (get "generationMw" (inventory ~date:"2024-06-14" old_ids) = `Float 1300.
+    && get "generationMw" (inventory ~date:"2025-10-01" old_ids) = `Float 1300.
+    && get "generationMw" (inventory ~date:"2026-06-30" old_ids) = `Float 1300.
+    );
+  check "verified 2026-07-01..2026-09-30 inventory totals 14 reported fuels"
+    (get "generationMw" (inventory ~date:"2026-07-01" without_battery)
+     = `Float 1400.
+    && get "generationMw" (inventory ~date:"2026-09-30" without_battery)
+       = `Float 1400.);
+  let null_offshore =
+    inventory ~date:"2026-07-01" ~null_ids:[ "wind_offshore" ] without_battery
+  in
+  check "explicitly null offshore wind keeps wind and total blank"
+    (get "wind" (get "generation" null_offshore) = `Null
+    && get "generationMw" null_offshore = `Null);
   let dir = Filename.temp_file "grid-snapshot-test" "" in
   Sys.remove dir;
   Unix.mkdir dir 0o700;
