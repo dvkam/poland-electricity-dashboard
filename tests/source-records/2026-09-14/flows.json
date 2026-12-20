@@ -1,0 +1,136 @@
+{
+  "value": [
+    {
+      "dtime": "2026-09-14 12:15:00",
+      "value": 111.0,
+      "period": "12:00 - 12:15",
+      "dtime_utc": "2026-09-14 10:15:00",
+      "period_utc": "10:00 - 10:15",
+      "section_code": "CZ-PL",
+      "business_date": "2026-09-14",
+      "publication_ts": "2026-09-15 01:18:14.176",
+      "publication_ts_utc": "2026-09-14 23:18:14.176"
+    },
+    {
+      "dtime": "2026-09-14 12:15:00",
+      "value": 1901.6,
+      "period": "12:00 - 12:15",
+      "dtime_utc": "2026-09-14 10:15:00",
+      "period_utc": "10:00 - 10:15",
+      "section_code": "DE-PL",
+      "business_date": "2026-09-14",
+      "publication_ts": "2026-09-15 01:18:14.176",
+      "publication_ts_utc": "2026-09-14 23:18:14.176"
+    },
+    {
+      "dtime": "2026-09-14 12:15:00",
+      "value": 0.0,
+      "period": "12:00 - 12:15",
+      "dtime_utc": "2026-09-14 10:15:00",
+      "period_utc": "10:00 - 10:15",
+      "section_code": "LT-PL",
+      "business_date": "2026-09-14",
+      "publication_ts": "2026-09-15 01:18:14.176",
+      "publication_ts_utc": "2026-09-14 23:18:14.176"
+    },
+    {
+      "dtime": "2026-09-14 12:15:00",
+      "value": -706.0,
+      "period": "12:00 - 12:15",
+      "dtime_utc": "2026-09-14 10:15:00",
+      "period_utc": "10:00 - 10:15",
+      "section_code": "PL-CZ",
+      "business_date": "2026-09-14",
+      "publication_ts": "2026-09-15 01:18:14.176",
+      "publication_ts_utc": "2026-09-14 23:18:14.176"
+    },
+    {
+      "dtime": "2026-09-14 12:15:00",
+      "value": 0.0,
+      "period": "12:00 - 12:15",
+      "dtime_utc": "2026-09-14 10:15:00",
+      "period_utc": "10:00 - 10:15",
+      "section_code": "PL-DE",
+      "business_date": "2026-09-14",
+      "publication_ts": "2026-09-15 01:18:14.176",
+      "publication_ts_utc": "2026-09-14 23:18:14.176"
+    },
+    {
+      "dtime": "2026-09-14 12:15:00",
+      "value": -129.4,
+      "period": "12:00 - 12:15",
+      "dtime_utc": "2026-09-14 10:15:00",
+      "period_utc": "10:00 - 10:15",
+      "section_code": "PL-LT",
+      "business_date": "2026-09-14",
+      "publication_ts": "2026-09-15 01:18:14.176",
+      "publication_ts_utc": "2026-09-14 23:18:14.176"
+    },
+    {
+      "dtime": "2026-09-14 12:15:00",
+      "value": -61.8,
+      "period": "12:00 - 12:15",
+      "dtime_utc": "2026-09-14 10:15:00",
+      "period_utc": "10:00 - 10:15",
+      "section_code": "PL-SE",
+      "business_date": "2026-09-14",
+      "publication_ts": "2026-09-15 01:18:14.176",
+      "publication_ts_utc": "2026-09-14 23:18:14.176"
+    },
+    {
+      "dtime": "2026-09-14 12:15:00",
+      "value": -251.1,
+      "period": "12:00 - 12:15",
+      "dtime_utc": "2026-09-14 10:15:00",
+      "period_utc": "10:00 - 10:15",
+      "section_code": "PL-SK",
+      "business_date": "2026-09-14",
+      "publication_ts": "2026-09-15 01:18:14.176",
+      "publication_ts_utc": "2026-09-14 23:18:14.176"
+    },
+    {
+      "dtime": "2026-09-14 12:15:00",
+      "value": 0.0,
+      "period": "12:00 - 12:15",
+      "dtime_utc": "2026-09-14 10:15:00",
+      "period_utc": "10:00 - 10:15",
+      "section_code": "PL-UA",
+      "business_date": "2026-09-14",
+      "publication_ts": "2026-09-15 01:18:14.176",
+      "publication_ts_utc": "2026-09-14 23:18:14.176"
+    },
+    {
+      "dtime": "2026-09-14 12:15:00",
+      "value": 0.0,
+      "period": "12:00 - 12:15",
+      "dtime_utc": "2026-09-14 10:15:00",
+      "period_utc": "10:00 - 10:15",
+      "section_code": "SE-PL",
+      "business_date": "2026-09-14",
+      "publication_ts": "2026-09-15 01:18:14.176",
+      "publication_ts_utc": "2026-09-14 23:18:14.176"
+    },
+    {
+      "dtime": "2026-09-14 12:15:00",
+      "value": 0.0,
+      "period": "12:00 - 12:15",
+      "dtime_utc": "2026-09-14 10:15:00",
+      "period_utc": "10:00 - 10:15",
+      "section_code": "SK-PL",
+      "business_date": "2026-09-14",
+      "publication_ts": "2026-09-15 01:18:14.176",
+      "publication_ts_utc": "2026-09-14 23:18:14.176"
+    },
+    {
+      "dtime": "2026-09-14 12:15:00",
+      "value": 440.1,
+      "period": "12:00 - 12:15",
+      "dtime_utc": "2026-09-14 10:15:00",
+      "period_utc": "10:00 - 10:15",
+      "section_code": "UA-PL",
+      "business_date": "2026-09-14",
+      "publication_ts": "2026-09-15 01:18:14.176",
+      "publication_ts_utc": "2026-09-14 23:18:14.176"
+    }
+  ]
+}

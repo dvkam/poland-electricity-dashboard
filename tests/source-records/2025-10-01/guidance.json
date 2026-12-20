@@ -1,0 +1,16 @@
+{
+  "value": [
+    {
+      "dtime": "2025-10-01 00:00",
+      "dtime_utc": "2025-09-30 22:00",
+      "is_active": true,
+      "usage_fcst": 1,
+      "valid_to_ts": null,
+      "business_date": "2025-10-01",
+      "valid_from_ts": "2025-10-01 22:30:11.531",
+      "publication_ts": "2025-10-01 22:30:11.531",
+      "publication_ts_utc": "2025-10-01 20:30:11.531",
+      "total_power_demand": null
+    }
+  ]
+}

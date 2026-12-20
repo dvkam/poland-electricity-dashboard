@@ -1,0 +1,127 @@
+{
+  "schema_version": "2.0",
+  "endpoint": "public_power",
+  "country": "pl",
+  "bidding_zone": null,
+  "timezone": "Europe/Warsaw",
+  "resolution": "PT15M",
+  "interval_minutes": 15,
+  "unit": "MW",
+  "generated_at": "2026-12-20T03:08:31+01:00",
+  "available_from": "2026-07-01T00:00:00+02:00",
+  "available_until": "2026-07-01T23:45:00+02:00",
+  "series": [
+    {
+      "id": "hydro_pumped_storage_consumption",
+      "name": "Hydro pumped storage consumption"
+    },
+    {
+      "id": "cross_border_electricity_trading",
+      "name": "Cross border electricity trading"
+    },
+    {
+      "id": "hydro_run_of_river",
+      "name": "Hydro Run-of-River"
+    },
+    {
+      "id": "biomass",
+      "name": "Biomass"
+    },
+    {
+      "id": "fossil_brown_coal_lignite",
+      "name": "Fossil brown coal / lignite"
+    },
+    {
+      "id": "fossil_hard_coal",
+      "name": "Fossil hard coal"
+    },
+    {
+      "id": "fossil_oil",
+      "name": "Fossil oil"
+    },
+    {
+      "id": "fossil_coal_derived_gas",
+      "name": "Fossil coal-derived gas"
+    },
+    {
+      "id": "fossil_gas",
+      "name": "Fossil gas"
+    },
+    {
+      "id": "hydro_water_reservoir",
+      "name": "Hydro water reservoir"
+    },
+    {
+      "id": "hydro_pumped_storage",
+      "name": "Hydro pumped storage"
+    },
+    {
+      "id": "others",
+      "name": "Others"
+    },
+    {
+      "id": "other_renewables",
+      "name": "Other renewables"
+    },
+    {
+      "id": "wind_offshore",
+      "name": "Wind offshore"
+    },
+    {
+      "id": "wind_onshore",
+      "name": "Wind onshore"
+    },
+    {
+      "id": "solar",
+      "name": "Solar"
+    },
+    {
+      "id": "load",
+      "name": "Load"
+    },
+    {
+      "id": "residual_load",
+      "name": "Residual load"
+    },
+    {
+      "id": "renewable_share_of_load",
+      "name": "Renewable share of load",
+      "unit": "%"
+    },
+    {
+      "id": "renewable_share_of_generation",
+      "name": "Renewable share of generation",
+      "unit": "%"
+    }
+  ],
+  "data": [
+    {
+      "timestamp": "2026-07-01T12:00:00+02:00",
+      "values": {
+        "hydro_pumped_storage_consumption": -883.0,
+        "cross_border_electricity_trading": -530.0,
+        "hydro_run_of_river": 54.1,
+        "biomass": 290.6,
+        "fossil_brown_coal_lignite": 3424.6,
+        "fossil_hard_coal": 7053.0,
+        "fossil_oil": 88.2,
+        "fossil_coal_derived_gas": 174.0,
+        "fossil_gas": 2230.6,
+        "hydro_water_reservoir": 14.2,
+        "hydro_pumped_storage": 0.0,
+        "others": 513.8,
+        "other_renewables": 49.6,
+        "wind_offshore": null,
+        "wind_onshore": 426.2,
+        "solar": 9028.8,
+        "load": 21828.0,
+        "residual_load": 12373.0,
+        "renewable_share_of_load": 45.2,
+        "renewable_share_of_generation": 42.2
+      }
+    }
+  ],
+  "attributes": {},
+  "license": "CC BY 4.0 (creativecommons.org/licenses/by/4.0), attribution: energy-charts.info",
+  "deprecated": false
+}

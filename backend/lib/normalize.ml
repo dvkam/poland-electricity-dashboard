@@ -173,16 +173,30 @@ let public_power_v2 ~date payload =
           (List.assoc_opt id mapping))
       ids
   in
-  (* This archived day has a verified inventory without offshore wind or batteries.
-     Sum only the published series for that day. Other omissions stay unknown. *)
-  let archived_inventory =
-    times <> [] && List.for_all (fun t -> Time.today t = "2024-06-14") times
+  (* Verified Energy-Charts v2 Poland fuel-inventory effective dates (Warsaw):
+     - wind_offshore was first declared on 2026-07-01 (absent 2024-06-14..2026-06-30).
+     - battery was first declared on 2026-10-01 (absent 2024-06-14..2026-09-30).
+     Only those verified pre-introduction absences are omitted from completeness;
+     explicitly null values, later omissions, and unclassified series stay blank. *)
+  let all_in_range ~first_date ~last_date =
+    times <> []
+    && List.for_all
+         (fun t ->
+           let d = Time.today t in
+           d >= first_date && d <= last_date)
+         times
+  in
+  let pre_offshore =
+    all_in_range ~first_date:"2024-06-14" ~last_date:"2026-06-30"
+  in
+  let pre_battery =
+    all_in_range ~first_date:"2024-06-14" ~last_date:"2026-09-30"
   in
   let applicable id =
-    not
-      (archived_inventory
-      && (id = "battery" || id = "wind_offshore")
-      && not (List.mem id ids))
+    match id with
+    | "wind_offshore" -> (not pre_offshore) || List.mem id ids
+    | "battery" -> (not pre_battery) || List.mem id ids
+    | _ -> true
   in
   let complete =
     List.for_all

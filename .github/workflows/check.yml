@@ -40,6 +40,10 @@ jobs:
         run: |
           backend/_build/default/test/replay_day.exe 2026-10-25 tests/source-records > "$RUNNER_TEMP/dashboard-day.json"
           python3 tests/verify_source.py "$RUNNER_TEMP/dashboard-day.json" tests/source-records
+          for date in 2024-06-14 2025-10-01 2026-07-01 2026-09-14; do
+            backend/_build/default/test/replay_day.exe "$date" "tests/source-records/$date" > "$RUNNER_TEMP/dashboard-$date.json"
+            python3 tests/verify_source.py "$RUNNER_TEMP/dashboard-$date.json" "tests/source-records/$date"
+          done
       - run: pnpm run test:e2e tests/dashboard.spec.ts tests/source-numbers.spec.ts tests/daily-summary.spec.ts tests/refresh.spec.ts tests/triggers.spec.ts tests/commands.spec.ts
         env:
           REPLAY_ONLY: "1"
