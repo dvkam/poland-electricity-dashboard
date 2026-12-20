@@ -4,7 +4,7 @@ import type { Dispatch, ViewState } from "./commands";
 import { ChartNoAxesCombined } from "lucide-react";
 import { useChartWidth } from "./useChartWidth";
 import { HourTicks, QuarterSlider, QuarterTargets } from "./ChartSelection";
-import { fuels, generationIntervalLabel, numberLabel } from "./data";
+import { fuels, generationIntervalLabel, mwToGw, numberLabel, timelineCeilingMw } from "./data";
 import type { Day } from "./data";
 
 type Props = {
@@ -22,18 +22,14 @@ export function Timeline({ day, selected, view, origin, dispatch }: Props) {
     if (ref.current) reveal(ref.current, origin ?? null);
   }, [ref, view, origin]);
   const height = 252;
-  const demandColor = "#df3545";
+  const demandColor = "var(--measurement-demand)";
   const left = 46;
   const right = 14;
   const top = 30;
   const bottom = 29;
   const plotWidth = width - left - right;
   const plotHeight = height - top - bottom;
-  const maxValue = Math.max(
-    10_000,
-    ...points.map((point) => Math.max(point.generationMw ?? 0, point.demandMw ?? 0)),
-  );
-  const ceiling = Math.ceil(maxValue / 5000) * 5000;
+  const ceiling = timelineCeilingMw(points);
   const step = plotWidth / points.length;
   const y = (value: number) => top + plotHeight - (value / ceiling) * plotHeight;
   const demandSegments: string[] = [];
@@ -100,7 +96,7 @@ export function Timeline({ day, selected, view, origin, dispatch }: Props) {
               <g key={tick}>
                 <line x1={left} x2={width - right} y1={y(value)} y2={y(value)} stroke="#edf0f3" />
                 <text x={left - 10} y={y(value) + 4} textAnchor="end" className="axis-label">
-                  {numberLabel(value / 1000, 0)}
+                  {numberLabel(mwToGw(value), 0)}
                 </text>
               </g>
             );
@@ -147,7 +143,7 @@ export function Timeline({ day, selected, view, origin, dispatch }: Props) {
               key={path}
               d={path}
               fill="none"
-              stroke={view === "mix" ? "#263242" : demandColor}
+              stroke={view === "mix" ? "var(--measurement-demand-mix)" : demandColor}
               strokeWidth={view === "mix" ? 2 : 3}
               strokeDasharray={view === "mix" ? "5 4" : undefined}
             />
@@ -157,7 +153,7 @@ export function Timeline({ day, selected, view, origin, dispatch }: Props) {
             x2={left + (selected + 0.5) * step}
             y1={top}
             y2={y(0)}
-            stroke="#d83245"
+            stroke="var(--measurement-selection)"
             strokeWidth={1.5}
           />
           {chosen?.demandMw !== null && chosen?.demandMw !== undefined && (
@@ -165,7 +161,7 @@ export function Timeline({ day, selected, view, origin, dispatch }: Props) {
               cx={left + (selected + 0.5) * step}
               cy={y(chosen.demandMw)}
               r={4}
-              fill="#df3545"
+              fill="var(--measurement-demand)"
               stroke="white"
               strokeWidth={2}
             />

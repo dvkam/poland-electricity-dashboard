@@ -1,14 +1,24 @@
 import type { MouseEvent, ReactNode } from "react";
 import type { Command, Dispatch } from "./commands";
 
-type Props = {
-  command: Extract<Command, { type: "navigate" | "source.open" | "interval.share" }>;
+type InternalLink = {
+  command: { type: "navigate"; to: "home" | "overview" | "stories"; newTab?: false };
+  external?: false;
+};
+
+type ExternalLink = {
+  command:
+    | Extract<Command, { type: "source.open" | "interval.share" }>
+    | { type: "navigate"; to: "compass"; newTab?: boolean };
+  external: true;
+};
+
+export type CommandLinkProps = (InternalLink | ExternalLink) & {
   dispatch: Dispatch;
   href: string;
   children: ReactNode;
   className?: string;
   label?: string;
-  external?: boolean;
 };
 
 export function CommandLink({
@@ -19,7 +29,7 @@ export function CommandLink({
   className,
   label,
   external,
-}: Props) {
+}: CommandLinkProps) {
   function activate(event: MouseEvent<HTMLAnchorElement>) {
     if (event.button !== 0 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) {
       return;

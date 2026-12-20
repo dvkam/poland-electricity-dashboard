@@ -1,0 +1,92 @@
+import {
+  completedGeneration,
+  guidanceHourInterval,
+  renewableEnergyShare,
+  renewableEnergyWeight,
+} from "./data";
+import type { Point } from "./data";
+
+export type Interval = Pick<Point, "start" | "end">;
+export type Reading = Interval & { index: number };
+
+const hoursFormat = new Intl.NumberFormat("pl-PL", { maximumFractionDigits: 2 });
+
+export function coveredTime(quarters: number, dayQuarters: number): string {
+  return `${hoursFormat.format(quarters / 4)} z ${dayQuarters / 4} godz.`;
+}
+
+function generationInterval(point: Point): Interval {
+  return { start: point.generationStart ?? point.start, end: point.generationEnd ?? point.end };
+}
+
+function readings(
+  points: readonly Point[],
+  included: (point: Point) => boolean,
+  generation: boolean,
+): Reading[] {
+  const intervals: Reading[] = [];
+  points.forEach((point, index) => {
+    if (!included(point)) return;
+    const { start, end } = generation ? generationInterval(point) : point;
+    if (intervals.at(-1)?.start !== start) intervals.push({ index, start, end });
+  });
+  return intervals;
+}
+
+function coverage(
+  points: readonly Point[],
+  present: (point: Point) => boolean,
+  sourceInterval: (point: Point) => Interval = (point) => point,
+) {
+  const gaps: Interval[] = [];
+  let latest: Point | undefined;
+  let count = 0;
+  for (const point of points) {
+    if (present(point)) {
+      latest = point;
+      count++;
+    } else {
+      const gap = gaps.at(-1);
+      if (gap?.end === point.start) gap.end = point.end;
+      else gaps.push({ start: point.start, end: point.end });
+    }
+  }
+  return { count, latest: latest && sourceInterval(latest), gaps };
+}
+
+export function summarize(points: readonly Point[], now: number) {
+  const complete = (p: Point) => completedGeneration(p, now);
+  const solar = (p: Point) => complete(p) && p.generation.solar !== null;
+  const eligible = (p: Point) => complete(p) && renewableEnergyWeight(p) > 0;
+  const price = (p: Point) => p.rcePlnMwh !== null;
+  const solarValues = points.filter(solar).map((p) => p.generation.solar!);
+  const prices = points.filter(price).map((p) => p.rcePlnMwh!);
+  const peak = solarValues.length ? Math.max(...solarValues) : null;
+  const minimum = prices.length ? Math.min(...prices) : null;
+  const renewable = points.filter(eligible);
+  return {
+    peak,
+    minimum,
+    share: renewableEnergyShare(renewable),
+    solarCount: solarValues.length,
+    priceCount: prices.length,
+    renewableCount: renewable.length,
+    peaks: readings(points, (p) => solar(p) && p.generation.solar === peak, true),
+    minima: readings(points, (p) => price(p) && p.rcePlnMwh === minimum, false),
+    contributors: readings(points, eligible, true),
+    feeds: [
+      {
+        name: "Łączna produkcja",
+        ...coverage(points, (p) => complete(p) && p.generationMw !== null, generationInterval),
+      },
+      { name: "Cena RCE", ...coverage(points, price) },
+      { name: "Saldo sześciu granic", ...coverage(points, (p) => p.netImportMw !== null) },
+      {
+        name: "Wskazanie Kompasu",
+        ...coverage(points, (p) => p.guidance !== null, guidanceHourInterval),
+      },
+    ],
+  };
+}
+
+export type DaySummary = ReturnType<typeof summarize>;

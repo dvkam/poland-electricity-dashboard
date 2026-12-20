@@ -2,13 +2,25 @@ import { Disclosure } from "./Disclosure";
 import { triggerPoint } from "./triggerMotion";
 import type { Dispatch, ViewState } from "./commands";
 import { ArrowDownLeft, ArrowUpRight, MoveUpRight } from "lucide-react";
-import { intervalLabel, numberLabel, timeLabel } from "./data";
+import { flowDirection, intervalLabel, mwToGw, numberLabel, timeLabel } from "./data";
 import "./flows.css";
-import type { Point } from "./data";
+import type { FlowDirection, Point } from "./data";
 const flowNumber = new Intl.NumberFormat("pl-PL", {
   maximumFractionDigits: 3,
   signDisplay: "exceptZero",
 });
+const netDirectionLabels: Record<FlowDirection, string> = {
+  missing: "Niepełne dane o przepływach",
+  import: "import netto do Polski",
+  export: "eksport netto z Polski",
+  balanced: "wymiana zbilansowana",
+};
+const borderDirectionLabels: Record<FlowDirection, string> = {
+  missing: "Brak danych",
+  import: "Import",
+  export: "Eksport",
+  balanced: "Zbilansowany",
+};
 const countries = [
   { code: "SE", name: "Szwecja", x: 128, y: 45 },
   { code: "LT", name: "Litwa", x: 355, y: 45 },
@@ -26,6 +38,11 @@ export function FlowMap({
   ui: ViewState;
   dispatch: Dispatch;
 }) {
+  const netDirection = flowDirection(point?.netImportMw);
+  const netAbsGw =
+    point?.netImportMw === null || point?.netImportMw === undefined
+      ? null
+      : mwToGw(Math.abs(point.netImportMw));
   return (
     <section className="panel flow-panel" aria-labelledby="flow-heading">
       <div className="panel-heading">
@@ -50,20 +67,9 @@ export function FlowMap({
       </div>
       <div className="flow-summary">
         <strong>
-          {point?.netImportMw === null || point?.netImportMw === undefined
-            ? "—"
-            : numberLabel(Math.abs(point.netImportMw) / 1000, 2)}{" "}
-          <small>GW</small>
+          {numberLabel(netAbsGw, 2)} <small>GW</small>
         </strong>
-        <span>
-          {point?.netImportMw === null || point?.netImportMw === undefined
-            ? "Niepełne dane o przepływach"
-            : point.netImportMw > 0
-              ? "import netto do Polski"
-              : point.netImportMw < 0
-                ? "eksport netto z Polski"
-                : "wymiana zbilansowana"}
-        </span>
+        <span>{netDirectionLabels[netDirection]}</span>
       </div>
       <svg
         className="flow-map"
@@ -84,7 +90,7 @@ export function FlowMap({
             markerHeight="5"
             orient="auto-start-reverse"
           >
-            <path d="M0 0L10 5L0 10z" fill="#c18a24" />
+            <path d="M0 0L10 5L0 10z" fill="var(--measurement-import)" />
           </marker>
           <marker
             id="export-arrow"
@@ -95,7 +101,7 @@ export function FlowMap({
             markerHeight="5"
             orient="auto-start-reverse"
           >
-            <path d="M0 0L10 5L0 10z" fill="#548aa5" />
+            <path d="M0 0L10 5L0 10z" fill="var(--measurement-export)" />
           </marker>
         </defs>
         <rect width="480" height="295" fill="url(#map-dots)" />
@@ -119,7 +125,13 @@ export function FlowMap({
                 y1={importing ? outer.y : inner.y}
                 x2={importing ? inner.x : outer.x}
                 y2={importing ? inner.y : outer.y}
-                stroke={empty ? "#bfc9d3" : importing ? "#c18a24" : "#548aa5"}
+                stroke={
+                  empty
+                    ? "var(--measurement-empty)"
+                    : importing
+                      ? "var(--measurement-import)"
+                      : "var(--measurement-export)"
+                }
                 strokeWidth={empty ? 1 : 2}
                 strokeDasharray="4 5"
                 markerEnd={
@@ -153,10 +165,10 @@ export function FlowMap({
       </svg>
       <div className="flow-legend">
         <span>
-          <ArrowDownLeft size={15} color="#ad791c" /> Import
+          <ArrowDownLeft size={15} color="var(--measurement-import-icon)" /> Import
         </span>
         <span>
-          <ArrowUpRight size={15} color="#548aa5" /> Eksport
+          <ArrowUpRight size={15} color="var(--measurement-export)" /> Eksport
         </span>
         <span>MW · {point ? timeLabel(point.start) : "—"}</span>
       </div>
@@ -180,14 +192,7 @@ export function FlowMap({
             {countries.map(({ code, name }) => {
               const value =
                 point?.flows.find((flow) => flow.country === code)?.signedImportMw ?? null;
-              const direction =
-                value === null
-                  ? "Brak danych"
-                  : value > 0
-                    ? "Import"
-                    : value < 0
-                      ? "Eksport"
-                      : "Zbilansowany";
+              const direction = borderDirectionLabels[flowDirection(value)];
               return (
                 <tr key={code}>
                   <th scope="row">{name}</th>
