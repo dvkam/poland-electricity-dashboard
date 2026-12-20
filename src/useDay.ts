@@ -1,6 +1,19 @@
 import { useCallback, useEffect, useState } from "react";
 import { daySchema } from "./data";
 import type { Day } from "./data";
+
+type InitialDayFetch = {
+  date: string;
+  controller: AbortController;
+  promise: Promise<Response>;
+};
+
+declare global {
+  interface Window {
+    __initialDayFetch?: InitialDayFetch;
+  }
+}
+
 type Result = { key: string; data: Day | null; error: string | null };
 export function useDay(date: string) {
   const [result, setResult] = useState<Result | null>(null);
@@ -14,12 +27,20 @@ export function useDay(date: string) {
     const timeout = window.setTimeout(() => controller.abort(), 60_000);
     let active = true;
     let nextPoll: number | undefined;
+    const preloaded = window.__initialDayFetch;
+    if (preloaded) delete window.__initialDayFetch;
+    const usePreloaded = preloaded && preloaded.date === date ? preloaded : null;
+    if (preloaded && !usePreloaded) preloaded.controller.abort();
+    const onAbort = () => usePreloaded?.controller.abort();
+    controller.signal.addEventListener("abort", onAbort, { once: true });
     async function load() {
       let delay = 300_000;
       try {
-        const response = await fetch("/api/v1/day?date=" + encodeURIComponent(date), {
-          signal: controller.signal,
-        });
+        const response = usePreloaded
+          ? await usePreloaded.promise
+          : await fetch("/api/v1/day?date=" + encodeURIComponent(date), {
+              signal: controller.signal,
+            });
         if (!response.ok)
           throw new Error("Nie udało się pobrać danych. Spróbuj ponownie za chwilę.");
         const json: unknown = await response.json();

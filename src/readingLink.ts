@@ -1,4 +1,4 @@
-import { z } from "zod";
+import { z } from "zod/mini";
 import { today } from "./data";
 import type { Point } from "./data";
 
