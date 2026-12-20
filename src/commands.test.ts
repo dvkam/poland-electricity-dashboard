@@ -41,3 +41,11 @@ test("view, tariff and evidence update independently", () => {
   });
   expect(reduceView(open, { type: "evidence.close" }, null)).toEqual(tariff);
 });
+
+test("reselecting the active view or tariff preserves state", () => {
+  const view = reduceView(initialView, { type: "timeline.view", view: "demand" }, { x: 1, y: 2 });
+  expect(reduceView(view, { type: "timeline.view", view: "demand" }, { x: 3, y: 4 })).toBe(view);
+
+  const tariff = reduceView(view, { type: "tariff.select", tariff: "G11" }, { x: 1, y: 2 });
+  expect(reduceView(tariff, { type: "tariff.select", tariff: "G11" }, { x: 3, y: 4 })).toBe(tariff);
+});

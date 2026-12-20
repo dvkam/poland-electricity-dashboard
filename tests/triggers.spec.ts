@@ -104,3 +104,30 @@ test("keyboard Stat evidence opening and quarter slider stay in sync", async ({ 
   await expect(timelineSlider).toHaveValue(String(Number(initialValue) - 1));
   await expect(priceSlider).toHaveValue(String(Number(initialValue) - 1));
 });
+
+test("reselecting the active chart mode or tariff does not replay its entrance", async ({
+  page,
+}) => {
+  const revealCount = (panel: Locator) =>
+    panel.evaluate(
+      (element) =>
+        element.getAnimations().filter((animation) => animation.id === "trigger-reveal").length,
+    );
+
+  for (const [button, panel] of [
+    [
+      page.getByRole("button", { name: "Zapotrzebowanie", exact: true }),
+      page.locator(".chart-container"),
+    ],
+    [
+      page.getByRole("button", { name: "Stała · G11", exact: true }),
+      page.locator(".tariff-explanation"),
+    ],
+  ] as const) {
+    await button.click();
+    expect(await revealCount(panel)).toBe(1);
+    await expect.poll(() => revealCount(panel)).toBe(0);
+    await button.click();
+    expect(await revealCount(panel)).toBe(0);
+  }
+});

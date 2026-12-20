@@ -141,6 +141,7 @@ svg {
   display: flex;
   align-items: center;
   gap: 11px;
+  min-height: 44px;
 }
 .brand-mark {
   background: #dd3748;
