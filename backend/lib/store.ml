@@ -89,7 +89,10 @@ let valid_pse_row ~date id row =
   in
   let numeric key = nullable key (fun value -> Option.is_some (number value)) in
   let valid_period =
-    match timestamp "dtime_utc" row with
+    let instant =
+      Option.bind (string (field "dtime_utc" row)) Time.parse_time
+    in
+    match Option.bind instant Time.whole_seconds with
     | None -> false
     | Some t when id = "guidance" ->
         Time.today t = date && mod_float t 3600. = 0.
@@ -105,11 +108,15 @@ let valid_pse_row ~date id row =
   match id with
   | "prices" -> numeric "rce_pln"
   | "flows" -> (
-      numeric "value"
-      &&
       match string (field "section_code" row) with
-      | Some code -> known_flow_section code
-      | None -> false)
+      | Some code when known_flow_section code ->
+          nullable "value" (fun v ->
+              match number v with
+              | Some n ->
+                  if String.starts_with ~prefix:"PL-" code then n <= 0.
+                  else n >= 0.
+              | None -> false)
+      | _ -> false)
   | "guidance" ->
       field "is_active" row = `Bool true
       && nullable "usage_fcst" (fun v ->

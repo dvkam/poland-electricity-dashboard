@@ -86,6 +86,11 @@ const classicDaySchema = classic
     message: "Source IDs must be unique",
   })
   .refine(
+    ({ points }) =>
+      points.every(({ flows }) => new Set(flows.map((flow) => flow.country)).size === flows.length),
+    { path: ["points"], message: "Each quarter can have only one net flow per border" },
+  )
+  .refine(
     ({ date, points }) => {
       const first = points[0];
       if (!first) return false;
@@ -99,6 +104,8 @@ const classicDaySchema = classic
         today(end) !== date &&
         points.every(
           (point, index) =>
+            !/\.[0-9]*[1-9]/.test(point.start) &&
+            !/\.[0-9]*[1-9]/.test(point.end) &&
             Date.parse(point.start) === start + index * classicQuarterMs &&
             Date.parse(point.end) === start + (index + 1) * classicQuarterMs,
         )
@@ -267,6 +274,10 @@ describe("dashboard boundary schema equivalence", () => {
     expectEquivalent(withPoint({ flows: [{ ...flow, ...changes }] }), success);
   });
 
+  it("rejects duplicate borders before the map and CSV can select different rows", () => {
+    expectEquivalent(withPoint({ flows: [flow, { ...flow, signedImportMw: 12, mw: 12 }] }), false);
+  });
+
   it.each([Infinity, -Infinity, NaN, "10000"])("rejects invalid demand %s", (demandMw) => {
     expectEquivalent(withPoint({ demandMw }), false);
   });
@@ -309,6 +320,7 @@ describe("electricity data semantics", () => {
       { ...day, points: [first, first, ...rest] },
       { ...day, points: [second, first, ...rest] },
       { ...day, points: [{ ...first, end: second.end }, second, ...rest] },
+      { ...day, points: [{ ...first, start: "2026-10-24T22:00:00.000000001Z" }, second, ...rest] },
       { ...day, sources: [...day.sources, ...day.sources] },
     ];
     for (const payload of invalid) expectEquivalent(payload, false);

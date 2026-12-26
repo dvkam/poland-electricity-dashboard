@@ -5,23 +5,43 @@ DATA_DIR containing dated cache envelopes are supported.
 """
 import argparse
 import json
-import math
+import re
 from datetime import datetime, time, timedelta, timezone
+from decimal import Decimal
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
 
-def utc(value):
+def publication_utc(value):
+    # datetime.fromisoformat truncates fractional seconds to microseconds.
+    # Keep every supplied digit when ordering or comparing PSE revisions.
     stamp = datetime.fromisoformat(value)
-    return (stamp if stamp.tzinfo else stamp.replace(tzinfo=timezone.utc)).astimezone(timezone.utc)
+    if not stamp.tzinfo:
+        stamp = stamp.replace(tzinfo=timezone.utc)
+    fraction = re.search(r"[.,](\d+)", value)
+    return (stamp.astimezone(timezone.utc).replace(microsecond=0),
+            Decimal("0." + fraction[1]) if fraction else Decimal(0))
+
+
+def utc(value):
+    instant, fraction = publication_utc(value)
+    if fraction:
+        raise ValueError(f"Fractional interval boundary {value}")
+    return instant
+
+
+def decimal_reading(value):
+    # Yojson may print 9028.8 as 9028.799999999999. Recover the shortest
+    # round-tripping value a browser sees before summing in decimal.
+    return Decimal(str(float(value)))
 
 
 def source(directory, feed, date):
     raw = directory / f"{feed}.json"
     if raw.exists():
-        return json.loads(raw.read_text())
+        return json.loads(raw.read_text(), parse_float=decimal_reading)
     prefix = "generation-v2" if feed == "generation" else feed
-    return json.loads((directory / f"{prefix}-{date}.json").read_text())["payload"]
+    return json.loads((directory / f"{prefix}-{date}.json").read_text(), parse_float=decimal_reading)["payload"]
 
 
 def latest(rows, *, borders=False):
@@ -31,7 +51,8 @@ def latest(rows, *, borders=False):
             continue
         instant = utc(row["dtime_utc"])
         key = (instant, row["section_code"]) if borders else instant
-        if key not in readings or utc(row["publication_ts_utc"]) > utc(readings[key]["publication_ts_utc"]):
+        if (key not in readings
+                or publication_utc(row["publication_ts_utc"]) > publication_utc(readings[key]["publication_ts_utc"])):
             readings[key] = row
     return readings
 
@@ -45,7 +66,7 @@ def verify(day, directory):
     power = source(directory, "generation", date)
     if (power["country"], power["endpoint"], power["unit"]) != ("pl", "public_power", "MW"):
         raise ValueError("Unexpected provider, country or unit for generation")
-    span = timedelta(minutes=power["interval_minutes"])
+    span = timedelta(minutes=float(power["interval_minutes"]))
     productions = {utc(r["timestamp"]): r["values"] for r in power["data"]}
     prices = latest(source(directory, "prices", date)["value"])
     guidance = latest(source(directory, "guidance", date)["value"])
@@ -71,8 +92,11 @@ def verify(day, directory):
 
     def check(field, expected, observed):
         nonlocal count
-        if expected != observed and not (isinstance(expected, (int, float)) and isinstance(observed, (int, float))
-                                         and math.isclose(expected, observed, abs_tol=1e-6, rel_tol=0)):
+        # Library callers can supply an already-decoded JSON response. Compare
+        # its decimal representation without widening float rounding noise.
+        if isinstance(observed, float):
+            observed = Decimal(str(observed))
+        if expected != observed:
             raise ValueError(f"{date} {point['start']} {field}: expected {expected!r}, received {observed!r}")
         count += 1
 
@@ -100,11 +124,19 @@ def verify(day, directory):
         check("renewablePercent", v.get("renewable_share_of_generation"), point["renewablePercent"])
         pumping = v.get("hydro_pumped_storage_consumption")
         check("pumpingMw", abs(pumping) if pumping is not None else None, point["pumpingMw"])
-        check("rcePlnMwh", prices.get(end, {}).get("rce_pln"), point["rcePlnMwh"])
-        check("guidance", guidance.get(t.replace(minute=0), {}).get("usage_fcst"), point["guidance"])
+        price = prices.get(end, {})
+        advice = guidance.get(t.replace(minute=0), {})
+        check("rcePlnMwh", price.get("rce_pln"), point["rcePlnMwh"])
+        check("guidance", advice.get("usage_fcst"), point["guidance"])
+        for field, row in [("pricePublishedAt", price), ("guidancePublishedAt", advice)]:
+            check(field, publication_utc(row["publication_ts_utc"]) if row else None,
+                  publication_utc(point[field]) if point[field] else None)
         nets = []
         borders = {row["country"]: row for row in point["flows"]}
-        for country in ("DE", "CZ", "LT", "SK", "UA", "SE"):
+        countries = ("DE", "CZ", "LT", "SK", "UA", "SE")
+        if len(point["flows"]) != len(countries) or set(borders) != set(countries):
+            raise ValueError(f"{date} {point['start']} expected exactly six unique borders")
+        for country in countries:
             inbound = flows.get((end, country + "-PL"), {})
             outbound = flows.get((end, "PL-" + country), {})
             incoming = inbound.get("value")
@@ -113,12 +145,13 @@ def verify(day, directory):
             nets.append(net)
             for key, record in [("importPublishedAt", inbound), ("exportPublishedAt", outbound)]:
                 actual = borders[country][key]
-                check(f"{country}.{key}", utc(record["publication_ts_utc"]) if record else None,
-                      utc(actual) if actual else None)
-            latest_publication = (max(utc(inbound["publication_ts_utc"]), utc(outbound["publication_ts_utc"]))
+                check(f"{country}.{key}", publication_utc(record["publication_ts_utc"]) if record else None,
+                      publication_utc(actual) if actual else None)
+            latest_publication = (max(publication_utc(inbound["publication_ts_utc"]),
+                                      publication_utc(outbound["publication_ts_utc"]))
                                   if net is not None else None)
             published = borders[country]["publishedAt"]
-            check(f"{country}.publishedAt", latest_publication, utc(published) if published else None)
+            check(f"{country}.publishedAt", latest_publication, publication_utc(published) if published else None)
             for key, expected in [("importMw", incoming), ("exportMw", abs(outgoing) if outgoing is not None else None),
                                   ("signedImportMw", net)]:
                 check(f"{country}.{key}", expected, borders[country][key])

@@ -29,10 +29,15 @@ let publication_instant row =
 let sum values =
   if List.exists Option.is_none values then None
   else
-    Some
-      (List.fold_left
-         (fun total value -> total +. Option.value ~default:0. value)
-         0. values)
+    (* Sum published MW in whole watts so decimal cancellation leaves a
+       balanced flow at exactly zero. Preserve finer inputs if ever supplied. *)
+    let values = List.map Option.get values in
+    let watts mw = Float.round (mw *. 1_000_000.) in
+    if List.for_all (fun mw -> watts mw /. 1_000_000. = mw) values then
+      Some
+        (List.fold_left (fun total mw -> total +. watts mw) 0. values
+        /. 1_000_000.)
+    else Some (List.fold_left ( +. ) 0. values)
 
 let groups =
   [
@@ -129,9 +134,7 @@ let public_power_v2 ~date payload =
           match string (field "timestamp" row) with
           | Some value -> (
               match Ptime.of_rfc3339 value with
-              | Ok (t, Some _, _)
-                when Ptime.equal t (Ptime.truncate ~frac_s:0 t) ->
-                  Some (Ptime.to_float_s t)
+              | Ok (t, Some _, _) -> Time.whole_seconds t
               | _ -> None)
           | None -> None
         in

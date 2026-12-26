@@ -2,13 +2,21 @@ import { Disclosure } from "./Disclosure";
 import { triggerPoint } from "./triggerMotion";
 import type { Dispatch, ViewState } from "./commands";
 import { ArrowDownLeft, ArrowUpRight, MoveUpRight } from "lucide-react";
-import { flowDirection, intervalLabel, mwToGw, numberLabel, timeLabel } from "./data";
+import { flowDirection, flowMagnitude, intervalLabel, timeLabel, timeOffset } from "./data";
 import "./flows.css";
 import type { FlowDirection, Point } from "./data";
 const flowNumber = new Intl.NumberFormat("pl-PL", {
-  maximumFractionDigits: 3,
+  maximumFractionDigits: 6,
   signDisplay: "exceptZero",
 });
+const subWattNumber = new Intl.NumberFormat("pl-PL", {
+  notation: "scientific",
+  signDisplay: "exceptZero",
+});
+function signedFlow(value: number | null) {
+  if (value === null) return "—";
+  return (value !== 0 && Math.abs(value) < 0.000001 ? subWattNumber : flowNumber).format(value);
+}
 const netDirectionLabels: Record<FlowDirection, string> = {
   missing: "Niepełne dane o przepływach",
   import: "import netto do Polski",
@@ -39,10 +47,7 @@ export function FlowMap({
   dispatch: Dispatch;
 }) {
   const netDirection = flowDirection(point?.netImportMw);
-  const netAbsGw =
-    point?.netImportMw === null || point?.netImportMw === undefined
-      ? null
-      : mwToGw(Math.abs(point.netImportMw));
+  const net = flowMagnitude(point?.netImportMw, "GW");
   return (
     <section className="panel flow-panel" aria-labelledby="flow-heading">
       <div className="panel-heading">
@@ -67,7 +72,7 @@ export function FlowMap({
       </div>
       <div className="flow-summary">
         <strong>
-          {numberLabel(netAbsGw, 2)} <small>GW</small>
+          {net.value} <small>{net.unit}</small>
         </strong>
         <span>{netDirectionLabels[netDirection]}</span>
       </div>
@@ -151,7 +156,7 @@ export function FlowMap({
                 {country.name}
               </text>
               <text x={country.x} y={country.y + 12} textAnchor="middle" className="country-value">
-                {numberLabel(value === null ? null : Math.abs(value), 0)}
+                {flowMagnitude(value, "MW").value}
               </text>
             </g>
           );
@@ -170,7 +175,7 @@ export function FlowMap({
         <span>
           <ArrowUpRight size={15} color="var(--measurement-export)" /> Eksport
         </span>
-        <span>MW · {point ? timeLabel(point.start) : "—"}</span>
+        <span>MW · {point ? `${timeLabel(point.start)} (${timeOffset(point.start)})` : "—"}</span>
       </div>
       <Disclosure
         id="borders"
@@ -196,7 +201,7 @@ export function FlowMap({
               return (
                 <tr key={code}>
                   <th scope="row">{name}</th>
-                  <td>{value === null ? "—" : flowNumber.format(value)}</td>
+                  <td>{signedFlow(value)}</td>
                   <td>{direction}</td>
                 </tr>
               );
