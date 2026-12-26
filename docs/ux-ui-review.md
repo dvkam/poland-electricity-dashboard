@@ -36,11 +36,12 @@ pnpm exec playwright install --with-deps chromium firefox webkit
 for browser in chromium firefox webkit; do
   PLAYWRIGHT_BROWSER="$browser" REPLAY_ONLY=1 pnpm exec playwright test \
     tests/dashboard.spec.ts tests/commands.spec.ts tests/refresh.spec.ts \
-    --grep '25 GW axes|desktop hover|both SVGs|throwing subscriber|unchanged reload'
+    --grep '25 GW axes|desktop hover|both SVGs|throwing subscriber|unchanged reload|overview opens in a new tab'
 done
 ```
 
 - **Chart labels.** At 1280 px in Firefox the timeline rendered at 684.8 px against a 685-unit view box. Firefox measured the hour text down to 252.0015 in a 252-unit SVG. The original five-unit baseline inset left no room for rounding. Both charts now use eight units below the text baseline. The regression waits for the SVG width to match the resized chart and checks each text box.
+- **New tabs.** Select full Chromium with `PLAYWRIGHT_BROWSER=chromium` or `PLAYWRIGHT_CHANNEL=chromium`. The standalone headless shell intermittently missed the new tab after a middle click in local and CI checks. The browser test checks the destination, the original URL and a 100-quarter day in the opened tab. The download and evidence checks run separately.
 - **Subscriber errors.** Firefox reports the console argument as `Error` without its message in the formatted log line. The test reads the actual error argument and checks that the next subscriber and the UI both receive the update.
 - **Refresh.** In the Playwright Linux test environment, Chromium and Firefox sent `If-None-Match` on reload. WebKit requested a fresh response without a validator. The test requires a 304 with the original validator in Chromium and Firefox. WebKit may also receive a 200 without a validator. All engines must fetch the revised data with a 200 at the next poll and display the new renewable share.
 
