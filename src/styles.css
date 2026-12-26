@@ -1400,6 +1400,12 @@ h2 {
   }
 }
 @media (max-width: 600px) {
+  /* Reserve the same line boxes while the local fonts load. */
+  .status-strip,
+  .snapshot-heading,
+  .stat-value {
+    line-height: 1.35;
+  }
   .site-header {
     height: 70px;
   }
