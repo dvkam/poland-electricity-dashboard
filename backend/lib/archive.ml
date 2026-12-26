@@ -197,6 +197,17 @@ let read_file path =
 let snapshot_for_path identity path =
   Option.map
     (fun (payload, fetched_at, digest, source, bytes) ->
+      (* Infer provenance before compaction discards the raw payload. *)
+      let source =
+        if identity.feed = "generation" && Power_chart.is_chart payload then
+          match Normalize.string (Normalize.field "endpoint" source) with
+          | Some url when url <> "" -> source
+          | _ ->
+              source_attribution_json
+                ~endpoint:(Power_chart.endpoint identity.date)
+                identity.feed
+        else source
+      in
       { path; identity; fetched_at; payload; bytes; digest; source })
     (read_file path)
 
