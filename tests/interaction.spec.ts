@@ -37,6 +37,44 @@ test("canceling a slider gesture restores the committed reading without touching
   }
 });
 
+test("external commands take precedence over a later slider release", async ({ page }) => {
+  await page.goto("/");
+  const slider = page.locator("#timeline-slider");
+  const pointer = { pointerId: 7, pointerType: "touch", isPrimary: true, button: 0 };
+  for (const command of [
+    { type: "interval.cancel" },
+    { type: "interval.latest" },
+    { type: "interval.select", index: 42 },
+  ] as const) {
+    await slider.fill("87");
+    await slider.dispatchEvent("pointerdown", pointer);
+    await slider.fill("13");
+    await expect(page.locator("#price-slider")).toHaveValue("13");
+    // A command and release can occur in the same task, before React re-renders.
+    const expected = await slider.evaluate(
+      (node, { command, pointer }) => {
+        const result = window.dashboard.dispatch(command);
+        const url = location.href;
+        const count = history.length;
+        const index =
+          command.type === "interval.latest"
+            ? window.dashboard.getState().latestInterval
+            : command.type === "interval.select"
+              ? command.index
+              : 87;
+        node.dispatchEvent(new PointerEvent("pointerup", { ...pointer, bubbles: true }));
+        return { result, url, count, index };
+      },
+      { command, pointer },
+    );
+    expect(expected.result).toEqual({ ok: true });
+    expect(page.url()).toBe(expected.url);
+    expect(await page.evaluate(() => history.length)).toBe(expected.count);
+    await expect(slider).toHaveValue(String(expected.index));
+    await expect(page.locator("#price-slider")).toHaveValue(String(expected.index));
+  }
+});
+
 test("switching chart mode or tariff mid-reveal keeps the panel from dimming again", async ({
   page,
 }) => {
@@ -91,27 +129,34 @@ test("the footer appears with the result, including after a failed first request
 
 test.describe("touchscreen", () => {
   test.use({ hasTouch: true, viewport: { width: 390, height: 844 } });
-  test("missing readings keep the range slider aligned with the chart controls", async ({
-    page,
-  }) => {
-    const day = fixtureDay();
-    Object.assign(day.points[13]!, { generationStart: null, generationEnd: null });
-    await page.route("**/api/v1/day?*", (route) => route.fulfill({ json: day }));
-    await page.goto("/");
-    const slider = page.locator("#timeline-slider");
-    await expect(slider).toBeVisible();
-    await page.evaluate(() => document.fonts.ready);
-    const offset = () =>
-      slider.evaluate(
-        (node) =>
-          node.getBoundingClientRect().top -
-          document.querySelector(".segmented")!.getBoundingClientRect().top,
-      );
-    const before = await offset();
-    await slider.fill("13");
-    await expect(page.locator("#price-slider")).toHaveValue("13");
-    expect(await offset()).toBeCloseTo(before, 0);
-  });
+  for (const width of [320, 390]) {
+    test(`missing readings and DST labels keep the slider aligned at ${width}px`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width, height: 844 });
+      const day = fixtureDay();
+      Object.assign(day.points[13]!, { generationStart: null, generationEnd: null });
+      await page.route("**/api/v1/day?*", (route) => route.fulfill({ json: day }));
+      await page.goto("/");
+      const slider = page.locator("#timeline-slider");
+      await expect(slider).toBeVisible();
+      await page.evaluate(() => document.fonts.ready);
+      const offset = () =>
+        slider.evaluate(
+          (node) =>
+            node.getBoundingClientRect().top -
+            document.querySelector(".segmented")!.getBoundingClientRect().top,
+        );
+      const before = await offset();
+      for (const index of ["11", "13"]) {
+        await slider.fill(index);
+        await expect(page.locator("#price-slider")).toHaveValue(index);
+        if (index === "11")
+          await expect(page.locator(".interval-label")).toContainText(/UTC\+2.*UTC\+1/);
+        expect(await offset()).toBeCloseTo(before, 0);
+      }
+    });
+  }
 
   test("tapping Today leaves no sticky hover tint", async ({ page }) => {
     await page.goto("/");

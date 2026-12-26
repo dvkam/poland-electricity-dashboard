@@ -53,7 +53,7 @@ export function homeHref() {
 export type CommandResult = { ok: true } | { ok: false; error: string };
 export type Dispatch = (
   command: Command,
-  options?: { origin?: TriggerPoint; trigger?: HTMLButtonElement },
+  options?: { origin?: TriggerPoint; trigger?: HTMLButtonElement; onPreviewEnd?: () => void },
 ) => CommandResult;
 
 export type EvidenceRequest =

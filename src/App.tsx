@@ -287,7 +287,7 @@ export function App() {
             return { ok: false, error: "Quarter is outside the loaded day" };
           }
           if (action.type === "interval.preview") {
-            setPreview({ date, start: target.start });
+            setPreview({ date, start: target.start }, options?.onPreviewEnd);
             break;
           }
           selectReading(

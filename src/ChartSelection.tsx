@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef } from "react";
+import { useCallback, useLayoutEffect, useRef } from "react";
 import { intervalLabel, timeLabel } from "./data";
 import type { Point } from "./data";
 import type { Dispatch } from "./commands";
@@ -72,6 +72,9 @@ export function QuarterSlider({
 }: Selection & { selected: number; id: string; label: string }) {
   const chosen = points[selected];
   const drag = useRef<{ pointerId: number; index: number | null } | null>(null);
+  const onPreviewEnd = useCallback(() => {
+    if (drag.current) drag.current.index = null;
+  }, []);
   useLayoutEffect(() => {
     function finishDrag(event: PointerEvent) {
       const pending = drag.current;
@@ -111,7 +114,7 @@ export function QuarterSlider({
           const index = event.currentTarget.valueAsNumber;
           if (drag.current) {
             drag.current.index = index;
-            dispatch({ type: "interval.preview", index });
+            dispatch({ type: "interval.preview", index }, { onPreviewEnd });
           } else {
             dispatch({ type: "interval.select", index });
           }

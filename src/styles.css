@@ -1829,6 +1829,10 @@ h2 {
   }
 }
 @media (max-width: 360px) {
+  .interval-label {
+    /* A Warsaw clock change needs both UTC offsets, which can wrap to a second line. */
+    min-height: 2lh;
+  }
   .mix-label {
     width: auto;
     flex: 1;
