@@ -656,7 +656,11 @@ test("a throwing subscriber does not interrupt other subscribers or the dashboar
       stop();
     }
   });
-  expect((await logged).text()).toContain("fixture subscriber error");
+  // Firefox renders an Error argument as just "Error" in ConsoleMessage.text().
+  const error = (await logged).args()[1];
+  expect(await error?.evaluate((value: unknown) => value instanceof Error && value.message)).toBe(
+    "fixture subscriber error",
+  );
   expect(notified).toBe("dynamic");
   await expect(page.getByRole("button", { name: "Dynamiczna" })).toHaveAttribute(
     "aria-pressed",

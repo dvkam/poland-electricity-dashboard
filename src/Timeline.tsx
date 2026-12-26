@@ -28,7 +28,7 @@ export function Timeline({ day, selected, view, origin, dispatch }: Props) {
   const left = 54;
   const right = 14;
   const top = 36;
-  const bottom = 29;
+  const bottom = 32;
   const plotWidth = width - left - right;
   const plotHeight = height - top - bottom;
   const { ceiling, step, fuelPaths, missingPath, demandSegments } = useMemo(() => {
@@ -175,7 +175,7 @@ export function Timeline({ day, selected, view, origin, dispatch }: Props) {
               strokeWidth={2}
             />
           )}
-          <HourTicks points={points} left={left} step={step} y={height - 5} />
+          <HourTicks points={points} left={left} step={step} y={height - 8} />
           <QuarterTargets
             points={points}
             left={left}

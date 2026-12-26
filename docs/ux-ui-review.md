@@ -27,6 +27,23 @@ The starting revision was `7f93c52`. The table lists observed failures and the f
 
 Pointer tests compare the center of each of the nine evidence openers, five disclosures, four tariff options and two chart modes with the rendered reveal origin. Keyboard and reduced-motion tests check immediate activation. Repeated activation must keep the last requested state and reselecting a mode must leave it still.
 
+## Cross-browser checks
+
+The following subset uses a local Vite server and fixture data. Install the Playwright browsers once, then run each engine from the repository root.
+
+```sh
+pnpm exec playwright install --with-deps chromium firefox webkit
+for browser in chromium firefox webkit; do
+  PLAYWRIGHT_BROWSER="$browser" REPLAY_ONLY=1 pnpm exec playwright test \
+    tests/dashboard.spec.ts tests/commands.spec.ts tests/refresh.spec.ts \
+    --grep '25 GW axes|desktop hover|both SVGs|throwing subscriber|unchanged reload'
+done
+```
+
+- **Chart labels.** At 1280 px in Firefox the timeline rendered at 684.8 px against a 685-unit view box. Firefox measured the hour text down to 252.0015 in a 252-unit SVG. The original five-unit baseline inset left no room for rounding. Both charts now use eight units below the text baseline. The regression waits for the SVG width to match the resized chart and checks each text box.
+- **Subscriber errors.** Firefox reports the console argument as `Error` without its message in the formatted log line. The test reads the actual error argument and checks that the next subscriber and the UI both receive the update.
+- **Refresh.** In the Playwright Linux test environment, Chromium and Firefox sent `If-None-Match` on reload. WebKit requested a fresh response without a validator. The test requires a 304 with the original validator in Chromium and Firefox. WebKit may also receive a 200 without a validator. All engines must fetch the revised data with a 200 at the next poll and display the new renewable share.
+
 ## Remaining device checks
 
-These checks use headless Chromium and emulated touch and reduced motion. Keep [#2](https://github.com/dvkam/poland-electricity-dashboard/issues/2) open for the dashboard maintainer to verify the native calendar popup, touch precision and the operating system's reduced-motion setting on physical devices. Repeat the two 02:30 selections and listen for the correct offset using VoiceOver or TalkBack.
+The browser checks use headless engines and emulated touch and reduced motion. Keep [#2](https://github.com/dvkam/poland-electricity-dashboard/issues/2) open for the dashboard maintainer to verify the native calendar popup, touch precision and the operating system's reduced-motion setting on physical devices. Repeat the two 02:30 selections and listen for the correct offset using VoiceOver or TalkBack.

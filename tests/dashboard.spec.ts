@@ -278,6 +278,9 @@ async function expectChartTicksInside(svg: Locator, yAxisUnit?: string) {
       svg.evaluate((element, unit) => {
         if (!(element instanceof SVGSVGElement)) return ["not an SVG"];
         const view = element.viewBox.baseVal;
+        if (view.width !== Math.round(element.getBoundingClientRect().width)) {
+          return ["waiting for the chart to resize"];
+        }
         const labels = Array.from(element.querySelectorAll<SVGTextElement>(".axis-label"));
         const failures: string[] = [];
         const hours: DOMRect[] = [];
@@ -324,6 +327,7 @@ test("25 GW axes show exact quarter ticks even at phone width", async ({ page })
   for (const width of [320, 390, 1440]) {
     await page.setViewportSize({ width, height: 800 });
     await expectChartTicksInside(chart, "GW");
+    await expectChartTicksInside(page.locator(".price-chart"));
   }
 });
 
