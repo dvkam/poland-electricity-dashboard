@@ -801,3 +801,23 @@ let () =
       check "legacy truncated retrieval stays indexed exactly once"
         (times
         = `List [ `String truncated; `String "2027-01-15T08:01:00.000000Z" ]))
+
+let () =
+  with_directory (fun directory ->
+      let date = "2026-10-25" in
+      let path = cache_path directory "generation" date in
+      let endpoint = Power_chart.endpoint date in
+      let expected = Archive.source_attribution_json ~endpoint "generation" in
+      List.iter
+        (fun source ->
+          Yojson.Safe.to_file path
+            (`Assoc
+               [
+                 ("payload", `List []);
+                 ("fetchedAt", `Float 1_800_000_000.);
+                 ("source", source);
+               ]);
+          let snapshot = Option.get (Archive.read_snapshot path) in
+          check "chart envelope without endpoint retains chart attribution"
+            (Archive.source_snapshot_json snapshot = expected))
+        [ `Null; Archive.source_attribution_json "generation" ])

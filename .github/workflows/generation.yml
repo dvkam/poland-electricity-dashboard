@@ -1,0 +1,41 @@
+name: Live generation
+on:
+  workflow_dispatch:
+    inputs:
+      include_chart:
+        description: Check the monthly chart too (confirm permitted use first)
+        type: boolean
+        default: false
+permissions:
+  contents: read
+jobs:
+  provider:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Compare direct access to Energy-Charts API and chart hosts
+        shell: bash
+        env:
+          CHECK_CHART: ${{ inputs.include_chart }}
+        run: |
+          day=$(TZ=Europe/Warsaw date +%F)
+          month=$(date -d "$day" +%Y_%m)
+          available=0
+          probe() {
+            local label=$1 url=$2 filter=$3 status
+            status=$(curl --silent --show-error --location --compressed --max-time 25 --connect-timeout 8 --max-filesize 8000000 \
+              --output "$label.json" --write-out '%{http_code}' "$url") || status=000
+            echo "$label $day HTTP $status"
+            if [[ "$status" == 200 ]] && jq -e "$filter" "$label.json" > /dev/null; then
+              available=$((available + 1))
+            else
+              echo "::warning::No usable response from $label on this runner"
+            fi
+          }
+          probe api "https://api.energy-charts.info/v2/public_power?country=pl&start=$day&end=$day" \
+            '.country == "pl" and .endpoint == "public_power" and .unit == "MW" and (.data | length > 0)'
+          if [[ "$CHECK_CHART" == true ]]; then
+            probe chart "https://www.energy-charts.info/charts/power/data/pl/month_$month.json" \
+              '.[0].chartTitle[0].en | startswith("Public net electricity generation in Poland in ")'
+          fi
+          test "$available" -gt 0

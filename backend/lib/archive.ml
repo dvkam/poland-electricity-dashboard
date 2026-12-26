@@ -51,6 +51,15 @@ let endpoint ~date feed =
 
 let source_attribution_json ?(endpoint = "") feed =
   let name, note, home = source_metadata feed in
+  let note =
+    if
+      feed = "generation"
+      && String.starts_with ~prefix:Power_chart.base_url endpoint
+    then
+      "Dane z miesięcznego wykresu Energy-Charts dla Polski. W chwili \
+       pobierania danych API nie odpowiadało. " ^ note
+    else note
+  in
   `Assoc
     [
       ("id", `String feed);
@@ -184,6 +193,17 @@ let read_file path =
 let snapshot_for_path identity path =
   Option.map
     (fun (payload, fetched_at, digest, source, bytes) ->
+      (* Infer provenance before compaction discards the raw payload. *)
+      let source =
+        if identity.feed = "generation" && Power_chart.is_chart payload then
+          match Normalize.string (Normalize.field "endpoint" source) with
+          | Some url when url <> "" -> source
+          | _ ->
+              source_attribution_json
+                ~endpoint:(Power_chart.endpoint identity.date)
+                identity.feed
+        else source
+      in
       { path; identity; fetched_at; payload; bytes; digest; source })
     (read_file path)
 
@@ -286,12 +306,16 @@ let latest_fetched = function
 
 let row_count feed payload =
   match feed with
-  | "generation" ->
-      List.length (Normalize.list (Normalize.field "data" payload))
+  | "generation" -> (
+      match payload with
+      | `List (first :: _) ->
+          List.length (Normalize.list (Normalize.field "xAxisValues" first))
+      | _ -> List.length (Normalize.list (Normalize.field "data" payload)))
   | _ -> List.length (Normalize.list (Normalize.field "value" payload))
 
 let generation_intervals date payload =
   try
+    let payload = Power_chart.day ~date payload in
     let normalized = Normalize.public_power_v2 ~date payload in
     if Normalize.field "completeInventory" normalized <> `Bool true then []
     else

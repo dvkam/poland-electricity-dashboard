@@ -2,6 +2,8 @@ services:
   api:
     build: ./backend
     restart: unless-stopped
+    environment:
+      ENERGY_CHARTS_FALLBACK: "${ENERGY_CHARTS_FALLBACK:-0}"
     volumes:
       - energy-data:/data
     healthcheck:

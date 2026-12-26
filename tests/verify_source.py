@@ -41,7 +41,8 @@ def source(directory, feed, date):
     if raw.exists():
         return json.loads(raw.read_text(), parse_float=decimal_reading)
     prefix = "generation-v2" if feed == "generation" else feed
-    return json.loads((directory / f"{prefix}-{date}.json").read_text(), parse_float=decimal_reading)["payload"]
+    data = json.loads((directory / f"{prefix}-{date}.json").read_text(), parse_float=decimal_reading)
+    return data["payload"] if isinstance(data, dict) and "payload" in data else data
 
 
 def latest(rows, *, borders=False):
@@ -61,9 +62,53 @@ def total(values):
     return None if any(n is None for n in values) else sum(values)
 
 
+def chart_day(chart, date):
+    """Read the chart columns independently, matching v2 by English series name."""
+    zone = ZoneInfo("Europe/Warsaw")
+    day = datetime.fromisoformat(date).replace(tzinfo=zone)
+    months = "January February March April May June July August September October November December".split()
+    meta = chart[0]
+    axis = meta["xAxisValues"]
+    if (meta["chartTitle"][0]["en"] != f"Public net electricity generation in Poland in {months[day.month - 1]} {day.year}"
+            or meta["y0AxisLabel"][0]["en"] != "Power (MW)"
+            or meta["y1AxisLabel"][0]["en"] != "Renewable share (%)"
+            or meta["timeZone"] != "UTC" or meta["datasource"] != "ENTSO-E"):
+        raise ValueError("Unexpected chart country, period, timezone, units or provider")
+    minutes = 60 if day.year == 2024 else 15
+    columns = {}
+    for series in chart:
+        if series["yAxis"] == 2 and series["name"][0]["en"] == "Day Ahead Auction (PL)":
+            continue
+        key = re.sub(r"[^a-z0-9]+", "_", series["name"]["en"].lower())
+        unit = "%" if key.startswith("renewable_share_") else "MW"
+        if key in columns or series["yAxis"] != int(unit == "%") or series.get("unit", unit) != unit:
+            raise ValueError(f"Duplicated or mislabelled chart column {key}")
+        if len(series["data"]) != len(axis):
+            raise ValueError(f"Wrong length for {key}")
+        columns[key] = series["data"]
+    rows = []
+    first = int(day.replace(day=1).timestamp()) * 1000
+    for i, ms in enumerate(axis):
+        if ms != first + i * minutes * 60_000:
+            raise ValueError("Invalid monthly chart grid")
+        start = datetime.fromtimestamp(ms / 1000, timezone.utc)
+        if start.astimezone(zone).date() == day.date():
+            rows.append({"timestamp": start.isoformat(), "values": {k: v[i] for k, v in columns.items()}})
+    if not rows:
+        raise ValueError("No generation records on the requested date")
+    return {"country": "pl", "endpoint": "public_power", "unit": "MW",
+            "interval_minutes": minutes, "data": rows, "series": [{"id": k} for k in columns]}
+
+
 def verify(day, directory):
     date = day["date"]
     power = source(directory, "generation", date)
+    if isinstance(power, list):
+        stamp = datetime(1970, 1, 1, tzinfo=timezone.utc) + timedelta(milliseconds=power[0]["date"])
+        generation = next(s for s in day["sources"] if s["id"] == "generation")
+        if datetime.fromisoformat(generation["providerGeneratedAt"]) != stamp:
+            raise ValueError("Chart publication timestamp mismatch")
+        power = chart_day(power, date)
     if (power["country"], power["endpoint"], power["unit"]) != ("pl", "public_power", "MW"):
         raise ValueError("Unexpected provider, country or unit for generation")
     span = timedelta(minutes=float(power["interval_minutes"]))

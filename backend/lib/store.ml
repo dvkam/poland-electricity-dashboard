@@ -22,6 +22,7 @@ let ensure_directory path =
   with Unix.Unix_error (Unix.EEXIST, _, _) when Sys.is_directory path -> ()
 
 exception Source_error of string
+exception Gateway_error of int
 exception Retry_after of int * float
 
 let retry_time ~now value =
@@ -128,7 +129,7 @@ let valid_pse_row ~date id row =
 let validate ~date id payload =
   let payload =
     if id = "generation" then
-      try Normalize.public_power_v2 ~date payload
+      try Power_chart.normalize ~date payload
       with Invalid_argument _ ->
         raise
           (Source_error
@@ -176,7 +177,13 @@ let valid_payload ~date id payload =
     true
   with Source_error _ | Invalid_argument _ -> false
 
-let archive_report = Archive.monitor_json ~is_valid:valid_payload
+let enabled_payload ~allow_chart ~date id payload =
+  (allow_chart || not (Power_chart.is_chart payload))
+  && valid_payload ~date id payload
+
+let archive_report ?(allow_chart = true) =
+  Archive.monitor_json ~is_valid:(enabled_payload ~allow_chart)
+
 let restore_day = Archive.restore_day ~is_valid:valid_payload
 
 let persist persist_fn payload fetched_at =
@@ -236,6 +243,7 @@ let request url =
           in
           match (status, retry_time ~now:(Unix.gettimeofday ()) retry) with
           | (429 | 503), Some until -> Lwt.fail (Retry_after (status, until))
+          | (502 | 503 | 504), None -> Lwt.fail (Gateway_error status)
           | _ -> Lwt.return (decode_response status (Buffer.contents body)))
       | _ ->
           prerr_endline ("Source transport failed: " ^ url ^ " " ^ stderr);
@@ -322,19 +330,92 @@ let cache_path ~directory ~date id =
 type flight = { result : resource Lwt.t; stale : resource option }
 
 type refresh_state = {
+  allow_chart : bool;
   flights : (string, flight) Hashtbl.t;
+  chart_retries : (string, float) Hashtbl.t;
   mutable failures : (string * (float * string)) list;
   now : unit -> float;
   timeout : float;
 }
 
-let refresh_state ?(now = Unix.gettimeofday) ?(timeout = 40.) () =
-  { flights = Hashtbl.create 16; failures = []; now; timeout }
+let refresh_state ?(allow_chart = false) ?(now = Unix.gettimeofday)
+    ?(timeout = 40.) () =
+  {
+    allow_chart;
+    flights = Hashtbl.create 16;
+    chart_retries = Hashtbl.create 4;
+    failures = [];
+    now;
+    timeout;
+  }
 
 let serve_flight flight =
   match (flight.stale, Lwt.state flight.result) with
   | Some stale, Lwt.Sleep -> Lwt.return stale
   | _ -> Lwt.protected flight.result
+
+let actual_url ~date ~id ~url payload =
+  match (id, payload) with
+  | "generation", `List _ -> Power_chart.endpoint date
+  | _ -> url
+
+(* One monthly chart can serve multiple day caches. A Retry-After for its URL
+   applies to all of them, but never to the separate daily API. *)
+let chart_retry state url =
+  Option.value ~default:0. (Hashtbl.find_opt state.chart_retries url)
+
+let fetch_chart state ~fetch ~date ~status previous =
+  let failure = Gateway_error status in
+  let backup = Power_chart.endpoint date in
+  if chart_retry state backup > state.now () then Lwt.fail failure
+  else (
+    Hashtbl.remove state.chart_retries backup;
+    prerr_endline
+      (Printf.sprintf "Energy-Charts API HTTP %d. Checking %s" status backup);
+    Lwt.catch
+      (fun () ->
+        fetch backup >|= fun payload ->
+        (match payload with `List _ -> () | _ -> raise failure);
+        validate ~date "generation" payload;
+        if
+          not
+            (Power_chart.usable ~date
+               ~previous:(Option.map (fun old -> old.payload) previous)
+               payload)
+        then raise failure;
+        payload)
+      (function
+        | Lwt.Canceled -> Lwt.fail Lwt.Canceled
+        | Retry_after (_, until) ->
+            let deadline = max (state.now () +. 1.) until in
+            Hashtbl.replace state.chart_retries backup
+              (max (chart_retry state backup) deadline);
+            Lwt.fail failure
+        | exn ->
+            prerr_endline ("Chart unavailable: " ^ Printexc.to_string exn);
+            Lwt.fail failure))
+
+let fetch_feed state ~fetch ~date ~id ~url previous =
+  if id <> "generation" then paginated ~fetch ~date ~id url
+  else
+    Lwt.catch
+      (fun () ->
+        fetch url >|= fun payload ->
+        (match payload with
+        | `List _ -> raise (Source_error "Nieznany format danych API.")
+        | _ -> ());
+        validate ~date id payload;
+        (match previous with
+        | Some { payload = `List _ as chart; _ }
+          when not (Power_chart.usable ~date ~previous:(Some chart) payload) ->
+            raise
+              (Source_error "API nie zwróciło wszystkich zapisanych pomiarów.")
+        | _ -> ());
+        payload)
+      (function
+        | Gateway_error status when state.allow_chart ->
+            fetch_chart state ~fetch ~date ~status previous
+        | exn -> Lwt.fail exn)
 
 let get_using state ~directory ~fetch ~date ~id ~url =
   let path = cache_path ~directory ~date id in
@@ -343,7 +424,8 @@ let get_using state ~directory ~fetch ~date ~id ~url =
   | None -> (
       let previous =
         Option.bind (read path) (fun (payload, t) ->
-            if valid_payload ~date id payload then
+            if enabled_payload ~allow_chart:state.allow_chart ~date id payload
+            then
               Some
                 {
                   payload;
@@ -351,7 +433,7 @@ let get_using state ~directory ~fetch ~date ~id ~url =
                   cached = true;
                   revalidating = false;
                   error = None;
-                  url;
+                  url = actual_url ~date ~id ~url payload;
                   id;
                 }
             else None)
@@ -390,8 +472,9 @@ let get_using state ~directory ~fetch ~date ~id ~url =
             Lwt.catch
               (fun () ->
                 Lwt_unix.with_timeout state.timeout (fun () ->
-                    paginated ~fetch ~date ~id url)
+                    fetch_feed state ~fetch ~date ~id ~url previous)
                 >|= fun payload ->
+                let url = actual_url ~date ~id ~url payload in
                 require_displayed_section id payload;
                 let fetched_at = state.now () in
                 let error =
@@ -414,6 +497,9 @@ let get_using state ~directory ~fetch ~date ~id ~url =
                   | Retry_after (status, until) ->
                       ( Printf.sprintf "Źródło zwróciło HTTP %d." status,
                         max (now +. 1.) until )
+                  | Gateway_error status ->
+                      ( Printf.sprintf "Źródło zwróciło HTTP %d." status,
+                        now +. 30. )
                   | Source_error message -> (message, now +. 30.)
                   | Lwt_unix.Timeout ->
                       ("Upłynął czas na pobranie raportu.", now +. 30.)
@@ -439,7 +525,11 @@ let get_using state ~directory ~fetch ~date ~id ~url =
 let get_with ~directory ~fetch ~date ~id ~url =
   get_using (refresh_state ()) ~directory ~fetch ~date ~id ~url
 
-let default_state = refresh_state ()
+let default_state =
+  refresh_state
+    ~allow_chart:(Sys.getenv_opt "ENERGY_CHARTS_FALLBACK" = Some "1")
+    ()
+
 let get = get_using default_state ~directory ~fetch:request
 
 let retry_reports_from ?(now = Unix.gettimeofday ()) failures =
@@ -463,7 +553,9 @@ let monitor_json () =
   let now = Unix.gettimeofday () in
   let retries = retry_reports () in
   Lwt_preemptive.detach
-    (fun () -> archive_report ~directory ~now ~retries ())
+    (fun () ->
+      archive_report ~allow_chart:default_state.allow_chart ~directory ~now
+        ~retries ())
     ()
 
 let source_json resource =
@@ -475,7 +567,10 @@ let source_json resource =
             ("fetchedAt", Normalize.json_time resource.fetched_at);
             ( "providerGeneratedAt",
               if resource.id = "generation" then
-                Normalize.publication_time "generated_at" resource.payload
+                match resource.payload with
+                | `List (meta :: _) -> `String (Power_chart.generated_at meta)
+                | _ ->
+                    Normalize.publication_time "generated_at" resource.payload
               else `Null );
             ("cached", `Bool resource.cached);
             ("revalidating", `Bool resource.revalidating);
@@ -495,7 +590,7 @@ let day_response date resources =
   let power =
     match payload "generation" with
     | `Null -> `Null
-    | p -> Normalize.public_power_v2 ~date p
+    | p -> Power_chart.normalize ~date p
   in
   let points =
     Normalize.day ~date ~power ~flows:(payload "flows")
