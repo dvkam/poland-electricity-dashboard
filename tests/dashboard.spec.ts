@@ -9,13 +9,37 @@ test.beforeEach(async ({ page }) => {
     return route.fulfill({ json: fixtureDay(date) });
   });
 });
+test("Polish text uses locally served DM Sans and Manrope", async ({ page }) => {
+  const fonts: string[] = [];
+  page.on("request", (request) => {
+    if (["font", "stylesheet"].includes(request.resourceType())) fonts.push(request.url());
+  });
+  await page.goto("/");
+  await expect(page.locator(".stats-grid")).toBeVisible();
+  const result = await page.evaluate(async () => {
+    const families = [document.body, document.querySelector("h1")!].map((element) =>
+      getComputedStyle(element).fontFamily.split(",")[0]!.replaceAll(/["']/g, ""),
+    );
+    const loaded = await Promise.all(
+      families.map(async (family) => {
+        const faces = await document.fonts.load('650 16px "' + family + '"', "Prąd Polski");
+        return faces.length > 0 && faces.every((face) => face.status === "loaded");
+      }),
+    );
+    return { families, loaded };
+  });
+  expect(result).toEqual({
+    families: ["DM Sans", "Manrope"],
+    loaded: [true, true],
+  });
+  expect(fonts.some((url) => new URL(url).pathname.endsWith(".woff2"))).toBe(true);
+  for (const url of fonts) expect(new URL(url).origin).toBe(new URL(page.url()).origin);
+});
+
 test("shared selection, tariffs, source dialog and CSV work on a 25-hour day", async ({ page }) => {
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
   await page.goto("/");
-  await expect(
-    page.locator('head link[rel="stylesheet"][href^="https://fonts.googleapis.com/"]'),
-  ).toHaveCount(1);
   await expect(page.getByRole("heading", { name: "Skąd bierze się nasz prąd?" })).toBeVisible();
   await expect(page.getByRole("slider", { name: "Wybierz kwadrans" })).toBeVisible();
   const slider = page.getByRole("slider", { name: "Wybierz kwadrans" });

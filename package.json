@@ -16,6 +16,8 @@
     "check": "pnpm run typecheck && pnpm run lint && pnpm run format:check && pnpm run test && pnpm run build"
   },
   "dependencies": {
+    "@fontsource-variable/dm-sans": "5.3.1",
+    "@fontsource-variable/manrope": "5.3.2",
     "lucide-react": "1.46.0",
     "react": "19.3.1",
     "react-dom": "19.3.1",
