@@ -5,7 +5,7 @@ services:
     volumes:
       - energy-data:/data
     healthcheck:
-      test: ["CMD", "curl", "--fail", "http://127.0.0.1:8080/api/health"]
+      test: ["CMD", "curl", "--fail", "http://127.0.0.1:8080/api/ready"]
       interval: 30s
       timeout: 5s
       retries: 3
