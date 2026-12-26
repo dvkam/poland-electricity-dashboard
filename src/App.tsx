@@ -301,6 +301,9 @@ export function App() {
           }
           break;
         }
+        case "interval.cancel":
+          setPreview(null);
+          break;
         case "interval.latest":
           if (startingIndex === null || getPendingDate() !== date)
             return { ok: false, error: "No available interval" };
@@ -722,12 +725,14 @@ export function App() {
           </>
         )}
       </main>
-      <footer className="footer">
-        <span>
-          <b>prąd.</b> Polski system, zrozumiale.
-        </span>
-        <span>Niezależny projekt · Dane wstępne · Czas: Europe/Warsaw</span>
-      </footer>
+      {(data || !loading) && (
+        <footer className="footer">
+          <span>
+            <b>prąd.</b> Polski system, zrozumiale.
+          </span>
+          <span>Niezależny projekt · Dane wstępne · Czas: Europe/Warsaw</span>
+        </footer>
+      )}
       <Evidence
         request={ui.evidence}
         day={data}

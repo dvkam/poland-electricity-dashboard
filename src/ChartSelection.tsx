@@ -77,7 +77,10 @@ export function QuarterSlider({
       const pending = drag.current;
       if (!pending || event.pointerId !== pending.pointerId) return;
       drag.current = null;
-      if (pending.index !== null) dispatch({ type: "interval.select", index: pending.index });
+      if (pending.index === null) return;
+      // The browser can take over a vertical scroll that started on the slider.
+      if (event.type === "pointercancel") dispatch({ type: "interval.cancel" });
+      else dispatch({ type: "interval.select", index: pending.index });
     }
     window.addEventListener("pointerup", finishDrag, true);
     window.addEventListener("pointercancel", finishDrag, true);

@@ -95,9 +95,8 @@ h3 {
 button,
 a {
   transition:
-    background var(--transition-interactive),
-    color var(--transition-interactive),
-    box-shadow var(--transition-interactive);
+    background-color var(--transition-interactive),
+    color var(--transition-interactive);
 }
 .disclosure summary {
   cursor: pointer;
@@ -210,9 +209,11 @@ svg {
   background: #dd3748;
   border-radius: 2px 2px 0 0;
 }
-.header-inner nav > a:hover,
-.header-inner nav > button:hover {
-  color: #d83245;
+@media (hover: hover) and (pointer: fine) {
+  .header-inner nav > a:hover,
+  .header-inner nav > button:hover {
+    color: #d83245;
+  }
 }
 .header-country {
   display: flex;
@@ -304,9 +305,11 @@ h1 {
   color: #6f7e8e;
   flex-shrink: 0;
 }
-.icon-button:hover {
-  background: #f1f3f6;
-  color: #29394a;
+@media (hover: hover) and (pointer: fine) {
+  .icon-button:hover {
+    background: #f1f3f6;
+    color: #29394a;
+  }
 }
 .today-button {
   height: 44px;
@@ -317,8 +320,10 @@ h1 {
   font-size: 14px;
   font-weight: 600;
 }
-.today-button:hover {
-  background: #edf1f5;
+@media (hover: hover) and (pointer: fine) {
+  .today-button:hover {
+    background: #edf1f5;
+  }
 }
 .status-strip {
   display: flex;
@@ -364,10 +369,18 @@ h1 {
   scroll-margin-top: 8px;
 }
 @media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
-  button:active:not(:disabled):not(:focus-visible) {
+  button:active:not(:disabled, [aria-disabled="true"], :focus-visible) {
     transform: scale(0.98);
   }
 }
+@media (pointer: coarse) {
+  button:active:not(:disabled, [aria-disabled="true"]),
+  a:active,
+  summary:active {
+    opacity: 0.75;
+  }
+}
+button[aria-pressed],
 button:focus-visible,
 a:focus-visible {
   transition: none;
@@ -426,8 +439,10 @@ a:focus-visible {
   color: #596c81;
   padding: 0;
 }
-.text-link:hover {
-  color: #cc3244;
+@media (hover: hover) and (pointer: fine) {
+  .text-link:hover {
+    color: #cc3244;
+  }
 }
 .panel {
   background: white;
@@ -448,9 +463,11 @@ a:focus-visible {
   display: flex;
   flex-direction: column;
 }
-.stat:hover {
-  border-color: #b7c4d2;
-  box-shadow: 0 5px 15px #25324307;
+@media (hover: hover) and (pointer: fine) {
+  .stat:hover {
+    border-color: #b7c4d2;
+    box-shadow: 0 5px 15px #25324307;
+  }
 }
 .stat-heading {
   display: flex;
@@ -1071,8 +1088,10 @@ h2 {
   color: var(--text-secondary);
   background: #fff;
 }
-.secondary-button:hover {
-  background: #f4f6f8;
+@media (hover: hover) and (pointer: fine) {
+  .secondary-button:hover {
+    background: #f4f6f8;
+  }
 }
 .footer {
   max-width: 1500px;
@@ -1125,6 +1144,7 @@ h2 {
 .dialog-content {
   overflow: auto;
   scroll-padding-block: 8px;
+  overscroll-behavior: contain;
   padding: 25px 30px;
 }
 .dialog-intro {
@@ -1607,7 +1627,8 @@ h2 {
     padding: 7px 8px;
   }
   .interval-label {
-    font-size: 12px;
+    /* Keep the plot in place when a short missing-reading label replaces a time range. */
+    flex-basis: 100%;
   }
   .chart-container {
     margin: 0 -5px;
