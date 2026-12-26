@@ -12,6 +12,7 @@ let json_string ?(status = `OK) body =
   Cohttp_lwt_unix.Server.respond_string ~status ~headers ~body ()
 
 let json ?status body = json_string ?status (Yojson.Safe.to_string body)
+let service = ("service", `String "prad-polski-ocaml")
 
 (* Container probes should not parse every archived snapshot. The detailed
    source and retention check remains available on /api/health. *)
@@ -28,7 +29,7 @@ let readiness () =
       if stat.st_kind <> Unix.S_DIR then Lwt.fail_with "Not a data directory"
       else
         Lwt_unix.access directory permissions >>= fun () ->
-        json (`Assoc [ ("status", `String "ok") ]))
+        json (`Assoc [ ("status", `String "ok"); service ]))
     (fun error ->
       prerr_endline ("Readiness check failed: " ^ Printexc.to_string error);
       json ~status:`Service_unavailable
@@ -50,7 +51,7 @@ let callback _ request _body =
               (`Assoc
                  [
                    ("status", `String "ok");
-                   ("service", `String "prad-polski-ocaml");
+                   service;
                    ("ocaml", `String Sys.ocaml_version);
                    ("sources", archive);
                  ]))

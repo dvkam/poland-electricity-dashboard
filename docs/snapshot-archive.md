@@ -9,7 +9,7 @@ Version 2 envelopes contain `fetchedAt`, `retrievedAt`, the payload digest, sour
 
 ## Container readiness
 
-Compose checks `GET /api/ready` every 30 seconds. A 200 response means the service is listening and the data directory passes the operating system's read and search permission checks. Normal operation also requires write permission. Missing or inaccessible storage returns 503. The probe does not write files, check free space or validate readings.
+Compose checks `GET /api/ready` every 30 seconds. The Windows launcher uses the same probe and checks the service identity and saved process ID. A 200 response means the service is listening and the data directory passes the operating system's read and search permission checks. Normal operation also requires write permission. Missing or inaccessible storage returns 503. The probe does not write files, check free space or validate readings.
 
 Keep a separate monitor on `GET /api/health` for publication delays and archive errors. For example, an unreadable retention index still makes that endpoint return 503 even if the directory passes readiness. Set its timeout from the size of the archive. A local stress test with 864 copies of one 100-quarter flow snapshot (287 MB including active files) took 6.1 to 7.2 seconds per full scan, exceeding the five-second container probe timeout. This workload measures scan cost only.
 

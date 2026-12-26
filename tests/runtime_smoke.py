@@ -49,7 +49,7 @@ def read_day(origin):
                 raise
             time.sleep(0.5)
     with urlopen(origin + "/api/ready", timeout=5) as response:
-        if json.load(response) != {"status": "ok"}:
+        if json.load(response) != {"status": "ok", "service": "prad-polski-ocaml"}:
             raise ValueError("The restored service is not ready")
     if health["status"] != "ok" or not health["sources"]["alerts"]:
         raise ValueError("Expected a healthy service with stale source alerts")

@@ -37,7 +37,7 @@ def backup(directory):
 def check_readiness(url, directory):
     def ready():
         with urlopen(f"{url}/api/ready", timeout=5) as response:
-            if json.load(response) != {"status": "ok"}:
+            if json.load(response) != {"status": "ok", "service": "prad-polski-ocaml"}:
                 raise ValueError("Unexpected readiness response")
     ready()
     # Only the temporary read-only replay directory is moved.
