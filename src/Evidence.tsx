@@ -217,8 +217,8 @@ export function Evidence({ request, day, point, dispatch, restoreFocus }: Eviden
             <p>
               <b>{t("Suma według paliw.", "Sum by fuel.")}</b>{" "}
               {t(
-                "Sumujemy kategorie paliw dla tego samego kwadransa. To wstępna wartość. Zakres pomiarów i sposób uwzględnienia potrzeb własnych elektrowni wymagają potwierdzenia. Raport nie podaje udziału OZE ani odnawialnej części odpadów, więc nie szacujemy udziału OZE.",
-                "We add the fuel categories for the same quarter-hour. The sum is provisional. Coverage and the treatment of power used by plants themselves need confirmation. The report gives no renewable share or renewable fraction of waste, so we leave the share blank.",
+                "Sumujemy kategorie paliw dla tego samego kwadransa. To wstępna wartość. Zakres pomiarów i sposób uwzględnienia potrzeb własnych elektrowni wymagają potwierdzenia. Raport nie podaje udziału OZE ani odnawialnej części odpadów, więc pokazujemy łączną moc wiatru i fotowoltaiki.",
+                "We add the fuel categories for the same quarter-hour. The sum is provisional. Coverage and the treatment of power used by plants themselves need confirmation. The report gives no renewable share or renewable fraction of waste, so we show combined wind and solar output.",
               )}
             </p>
           ) : (

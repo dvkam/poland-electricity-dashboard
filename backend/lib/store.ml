@@ -157,8 +157,8 @@ let validate_page ~date id payload =
 
 (* PSE can split a quarter across pages. Check its fuel inventory only
    after assembling the complete response, including when reading a cache. *)
-let report_intervals ~date id payload =
-  try Archive.intervals_for_report id date payload
+let report_editions ~date id payload =
+  try Pse_power.editions ~date ~id payload
   with Invalid_argument _ ->
     raise (Source_error "Raport PSE zawiera niespójne dane.")
 
@@ -167,7 +167,7 @@ let validate ~date id payload =
   if id = "fuel" || id = "system" then (
     if Normalize.field "nextLink" payload <> `Null then
       raise (Source_error "Niepełny raport PSE.");
-    if report_intervals ~date id payload = [] then
+    if Hashtbl.length (report_editions ~date id payload) = 0 then
       raise
         (Source_error "Źródło nie opublikowało jeszcze danych dla tego dnia."))
 
@@ -427,20 +427,23 @@ let fetch_chart state ~fetch ~date ~status previous =
 let fetch_feed state ~fetch ~date ~id ~url previous =
   if id = "fuel" || id = "system" then (
     paginated ~fetch ~date ~id url >|= fun payload ->
-    let intervals = report_intervals ~date id payload in
-    if intervals = [] then
+    let editions = report_editions ~date id payload in
+    if Hashtbl.length editions = 0 then
       raise
         (Source_error "Źródło nie opublikowało jeszcze danych dla tego dnia.");
     Option.iter
       (fun old ->
-        if
-          not
-            (List.for_all
-               (fun interval -> List.mem interval intervals)
-               (report_intervals ~date id old.payload))
-        then
-          raise
-            (Source_error "API nie zwróciło wszystkich zapisanych pomiarów."))
+        Hashtbl.iter
+          (fun start published ->
+            match Hashtbl.find_opt editions start with
+            | Some fresh when Ptime.compare fresh published >= 0 -> ()
+            | Some _ ->
+                raise (Source_error "API zwróciło starszą wersję raportu PSE.")
+            | None ->
+                raise
+                  (Source_error
+                     "API nie zwróciło wszystkich zapisanych pomiarów."))
+          (report_editions ~date id old.payload))
       previous;
     payload)
   else if id <> "generation" then paginated ~fetch ~date ~id url

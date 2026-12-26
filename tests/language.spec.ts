@@ -112,7 +112,8 @@ test("PSE fuel and demand coverage stay separate through selection and translati
   await expect(stats.nth(0)).toContainText("—");
   await expect(stats.nth(0)).toContainText("12:30–12:45 (UTC+1)");
   await expect(stats.nth(1)).toContainText("Wstępna suma");
-  await expect(stats.nth(2)).toContainText("Raport PSE nie podaje udziału OZE");
+  await expect(stats.nth(2)).toContainText("Wiatr i słońce");
+  await expect(stats.nth(2)).toContainText("4,00");
   await expect(page.locator("body")).not.toContainText(/Energy-Charts|Produkcja netto/);
   await slider.fill("54");
   await expect(stats.nth(0)).toContainText("20,00");
@@ -120,8 +121,11 @@ test("PSE fuel and demand coverage stay separate through selection and translati
   await expect(slider).toHaveValue("54");
   await expect(stats.nth(0)).toContainText("20.00");
   await expect(stats.nth(1)).toContainText("Provisional sum");
+  await expect(page.locator(".warning-banner")).toContainText("PSE · demand");
+  await expect(page.locator(".warning-banner")).not.toContainText("generation");
   await expect(page.locator(".mix-panel")).toContainText("Pumped storage");
-  await expect(page.locator(".stories-grid")).toContainText("renewable fraction of waste");
+  await expect(page.locator(".stories-grid")).toContainText("Peak wind and solar output combined");
+  await expect(page.locator(".stories-grid .story").nth(1)).toContainText("4.00 GW");
   await page.getByText("Data coverage", { exact: true }).click();
   await expect(page.locator(".coverage-feed").filter({ hasText: "Demand" })).toContainText(
     "13.75 of 25 hours",

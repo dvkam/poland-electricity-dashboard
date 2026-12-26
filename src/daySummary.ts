@@ -59,6 +59,11 @@ function coverage(
   return { count, latest: latest && sourceInterval(latest), gaps };
 }
 
+export function windAndSolar(point?: Point) {
+  const { wind, solar } = point?.generation ?? {};
+  return wind == null || solar == null ? null : wind + solar;
+}
+
 export function summarize(
   points: readonly Point[],
   now: number,
@@ -73,7 +78,14 @@ export function summarize(
   const prices = points.filter(price).map((p) => p.rcePlnMwh!);
   const peak = solarValues.length ? Math.max(...solarValues) : null;
   const minimum = prices.length ? Math.min(...prices) : null;
-  const renewable = points.filter(eligible);
+  const renewable = pseGeneration ? [] : points.filter(eligible);
+  const combined = pseGeneration
+    ? points
+        .filter(complete)
+        .map(windAndSolar)
+        .filter((v) => v !== null)
+    : [];
+  const combinedPeak = combined.length ? Math.max(...combined) : null;
   const generation = {
     name: pseGeneration
       ? t("Suma według paliw", "Fuel sum")
@@ -97,7 +109,15 @@ export function summarize(
     renewableCount: renewable.length,
     peaks: readings(points, (p) => solar(p) && p.generation.solar === peak, true),
     minima: readings(points, (p) => price(p) && p.rcePlnMwh === minimum, false),
-    contributors: readings(points, eligible, true),
+    combinedPeak,
+    combinedCount: combined.length,
+    contributors: readings(
+      points,
+      pseGeneration
+        ? (p) => combinedPeak !== null && complete(p) && windAndSolar(p) === combinedPeak
+        : eligible,
+      true,
+    ),
     feeds: [
       generation,
       ...(demand ? [demand] : []),

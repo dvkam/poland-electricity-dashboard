@@ -17,9 +17,13 @@ export default defineConfig({
         configure(proxy) {
           proxy.on("proxyRes", (upstream, req, res) => {
             const headers = { ...upstream.headers };
-            const gzip = req.headers["accept-encoding"]
-              ?.split(",")
-              .some((v) => v.trim() === "gzip");
+            const gzip = req.headers["accept-encoding"]?.split(",").some((value) => {
+              const [coding, weight] = value
+                .trim()
+                .toLowerCase()
+                .split(/\s*;\s*q=/);
+              return coding === "gzip" && (weight === undefined || Number(weight) > 0);
+            });
             const encode =
               gzip &&
               upstream.statusCode === 200 &&

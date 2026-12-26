@@ -24,10 +24,10 @@ let feeds =
 
 let source_metadata = function
   | "fuel" ->
-      ( "PSE · produkcja według paliw",
-        "Wstępna suma według paliw obejmuje odpady i elektrownie \
-         szczytowo-pompowe. PSE nie wyróżnia tu baterii. Zapotrzebowanie \
-         pochodzi z raportu his-wlk-cal.",
+      ( "PSE · produkcja według paliw i zapotrzebowanie",
+        "Wstępna suma według paliw obejmuje elektrownie szczytowo-pompowe oraz \
+         odpady, jeśli raport je wykazuje. PSE nie wyróżnia tu baterii. \
+         Zapotrzebowanie pochodzi z raportu his-wlk-cal.",
         "https://api.raporty.pse.pl/" )
   | "system" ->
       ( "PSE · zapotrzebowanie",
@@ -384,26 +384,14 @@ let generation_intervals date payload =
           | _ -> None)
   with Invalid_argument _ -> []
 
-let intervals_for_report feed date payload =
-  let other = if feed = "fuel" then "system" else "fuel" in
-  Pse_power.normalize ~date (`Assoc [ (feed, payload); (other, `Null) ])
-  |> Normalize.power_index |> Hashtbl.to_seq
-  |> Seq.filter_map (fun (t, (_, total, _, demand, _)) ->
-      if Option.is_some (if feed = "fuel" then total else demand) then
-        let t = float_of_int t in
-        Some (t, t +. 900.)
-      else None)
-  |> List.of_seq
-
 let publication_delay_samples feed ~date ~fetched_at payload =
   let positive_minutes seconds = max 0. (seconds /. 60.) in
   match feed with
-  | "generation" | "fuel" | "system" -> (
+  | "generation" -> (
       (* Provider responses may already include empty intervals through
          midnight. Only a completed reading can establish availability. *)
       let latest =
-        (if feed = "generation" then generation_intervals date payload
-         else intervals_for_report feed date payload)
+        generation_intervals date payload
         |> List.fold_left
              (fun latest (_, finish) ->
                if finish > fetched_at then latest
@@ -414,6 +402,24 @@ let publication_delay_samples feed ~date ~fetched_at payload =
       | Some finish when fetched_at -. finish <= 86400. ->
           [ positive_minutes (fetched_at -. finish) ]
       | _ -> [])
+  | "fuel" | "system" -> (
+      (* PSE republishes the whole day. Compare the latest measured quarter
+         with its publication time, independent of when we downloaded it. *)
+      let latest =
+        Hashtbl.fold
+          (fun start published latest ->
+            match latest with
+            | Some (t, _) when t >= start -> latest
+            | _ -> Some (start, published))
+          (Pse_power.editions ~date ~id:feed payload)
+          None
+      in
+      match latest with
+      | None -> []
+      | Some (start, published) ->
+          let delay = Ptime.to_float_s published -. (start +. 900.) in
+          if delay >= 0. && delay <= 86400. then [ positive_minutes delay ]
+          else [])
   | "guidance" ->
       Normalize.list (Normalize.field "value" payload)
       |> List.filter_map (fun row ->
@@ -549,7 +555,11 @@ let pse_intervals feed payload =
 let intervals feed date payload =
   match feed with
   | "generation" -> generation_intervals date payload
-  | "fuel" | "system" -> intervals_for_report feed date payload
+  | "fuel" | "system" ->
+      Pse_power.editions ~date ~id:feed payload
+      |> Hashtbl.to_seq_keys
+      |> Seq.map (fun t -> (t, t +. 900.))
+      |> List.of_seq
   | _ -> pse_intervals feed payload
 
 let latest_complete_interval snapshot previous =
@@ -708,18 +718,17 @@ let monitor_json ~is_valid ~directory ~now ?(retries = []) () =
         (Hashtbl.replace latest feed)
         (latest_complete_interval snapshot previous)
     end;
-    (* For generation and demand, retain the first observation of each edition. *)
+    (* PSE provides publication times. Only generation delay can change
+       when the same edition is seen with an earlier retrieval timestamp. *)
     let key = (feed, date, snapshot.digest) in
     match Hashtbl.find_opt delays key with
-    | Some (first, _)
-      when (not (List.mem feed [ "generation"; "fuel"; "system" ]))
-           || first <= snapshot.fetched_at ->
+    | Some (first, _) when feed <> "generation" || first <= snapshot.fetched_at
+      ->
         ()
     | _ ->
         let fetched_at =
           match Hashtbl.find_opt indexed_entries key with
-          | Some (_, entries)
-            when List.mem feed [ "generation"; "fuel"; "system" ] ->
+          | Some (_, entries) when feed = "generation" ->
               List.fold_left
                 (fun first (time, _) ->
                   match Time.parse_utc time with

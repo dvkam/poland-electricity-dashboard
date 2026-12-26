@@ -105,9 +105,8 @@ let validate_row ~date ~id =
       true
     with Invalid_argument _ -> false
 
-let normalize ~date (payload : Yojson.Safe.t) : Yojson.Safe.t =
-  let slots = Time.slots date in
-  check (slots <> []);
+let parse ~date (payload : Yojson.Safe.t) =
+  check (Option.is_some (Time.date_parts date));
   let mapping = inventory date in
   let codes = List.concat_map snd mapping in
   let fuel = Hashtbl.create 100 and demand = Hashtbl.create 100 in
@@ -123,7 +122,7 @@ let normalize ~date (payload : Yojson.Safe.t) : Yojson.Safe.t =
         Hashtbl.replace fuel start (publication, (code, mw) :: values)
     | Demand mw ->
         check (not (Hashtbl.mem demand start));
-        Hashtbl.add demand start mw
+        Hashtbl.add demand start (publication, mw)
   in
   List.iter
     (fun id ->
@@ -144,7 +143,28 @@ let normalize ~date (payload : Yojson.Safe.t) : Yojson.Safe.t =
         (Float.is_finite
            (List.fold_left (fun total (_, v) -> total +. v) 0. values)))
     fuel;
-  let load start = Option.join (Hashtbl.find_opt demand start) in
+  (mapping, fuel, demand)
+
+(* Only complete measurements take part in the refresh and freshness checks. *)
+let editions ~date ~id payload =
+  let other = if id = "fuel" then "system" else "fuel" in
+  let _, fuel, demand =
+    parse ~date (`Assoc [ (id, payload); (other, `Null) ])
+  in
+  let versions = Hashtbl.create 100 in
+  Hashtbl.iter
+    (fun start (published, _) -> Hashtbl.add versions start published)
+    fuel;
+  Hashtbl.iter
+    (fun start (published, mw) ->
+      if Option.is_some mw then Hashtbl.add versions start published)
+    demand;
+  versions
+
+let normalize ~date payload : Yojson.Safe.t =
+  let mapping, fuel, demand = parse ~date payload in
+  let slots = Time.slots date in
+  let load start = Option.bind (Hashtbl.find_opt demand start) snd in
   let times =
     List.filter (fun t -> Hashtbl.mem fuel t || Option.is_some (load t)) slots
   in
@@ -169,7 +189,8 @@ let normalize ~date (payload : Yojson.Safe.t) : Yojson.Safe.t =
       ( "production_types",
         `List (series "Load" load :: List.map production mapping) );
       ("reportedPumpedOnly", `Bool true);
-      ("reportedOnshoreOnly", `Bool (not (List.mem "B18" codes)));
+      ( "reportedOnshoreOnly",
+        `Bool (not (List.mem_assoc "Wind offshore" mapping)) );
       ("completeInventory", `Bool true);
       ("interval_minutes", `Int 15);
     ]

@@ -41,7 +41,7 @@ import {
 } from "./commands";
 import type { CommandResult, Dispatch, ViewState } from "./commands";
 import { DailySummary } from "./DailySummary";
-import { summarize } from "./daySummary";
+import { summarize, windAndSolar } from "./daySummary";
 import { FlowMap } from "./FlowMap";
 import { Timeline } from "./Timeline";
 import { PriceChart } from "./PriceChart";
@@ -53,6 +53,7 @@ import {
   fuelSharePercent,
   intervalLabel,
   isPseGeneration,
+  sourceReports,
   guidanceHourInterval,
   latestIndex,
   mwToGw,
@@ -94,8 +95,8 @@ function Mix({ point, pse }: { point: Point | undefined; pse: boolean }) {
       <p className="chart-footnote">
         {pse ? (
           t(
-            "Udziały odnoszą się do wstępnej sumy według paliw. Pozostałe źródła obejmują odpady. PSE nie wykazuje osobno baterii ani poboru mocy na pompowanie w tym raporcie.",
-            "Shares are based on the provisional sum by fuel. Other includes waste. This PSE report gives no separate figures for batteries or power used for pumping.",
+            "Udziały odnoszą się do wstępnej sumy według paliw. Odpady wliczamy do pozostałych źródeł, jeśli raport je wykazuje. PSE nie wykazuje osobno baterii ani poboru mocy na pompowanie w tym raporcie.",
+            "Shares are based on the provisional sum by fuel. Other includes waste when reported. This PSE report gives no separate figures for batteries or power used for pumping.",
           )
         ) : (
           <>
@@ -487,7 +488,16 @@ function Dashboard({
     if (!input.value || !input.validity.valid) input.value = date;
     else if (input.value !== date) dispatch({ type: "date.set", date: input.value });
   }
-  const sourceIssues = data?.sources.filter((source) => source.error);
+  const sourceIssues = data?.sources.flatMap((source) =>
+    sourceReports(source)
+      .filter((report) => report.error)
+      .map((report) => {
+        if (!isPseGeneration(source)) return t(source.name, sourceName(source));
+        return report.endpoint === source.demandEndpoint
+          ? t("PSE · zapotrzebowanie", "PSE · demand")
+          : t("PSE · produkcja według paliw", "PSE · generation by fuel");
+      }),
+  );
   return (
     <>
       <CommandLink
@@ -687,7 +697,7 @@ function Dashboard({
         {sourceIssues && sourceIssues.length > 0 && (
           <div className="warning-banner" role="status">
             {t("Błąd pobierania lub zapisu danych:", "Could not fetch or save data from:")}{" "}
-            {sourceIssues.map((source) => t(source.name, sourceName(source))).join(", ")}.
+            {sourceIssues.join(", ")}.
             <button type="button" data-command="evidence.open" onClick={(event) => evidence(event)}>
               {t("Sprawdź źródła", "Check sources")} <ArrowUpRight size={14} />
             </button>
@@ -751,7 +761,7 @@ function Dashboard({
                   pse
                     ? point?.demandMw == null
                       ? t("Brak odczytu PSE w tym kwadransie", "No PSE reading for this interval")
-                      : t("Zapotrzebowanie krajowe · PSE", "National demand · PSE")
+                      : t("Zapotrzebowanie krajowe", "National demand")
                     : t("Moc pobierana z sieci", "Power drawn from the grid")
                 }
                 icon={<Activity size={19} />}
@@ -774,7 +784,7 @@ function Dashboard({
                   pse
                     ? point?.generationMw == null
                       ? t("Brak pełnych danych PSE", "Incomplete PSE data")
-                      : t("Wstępna suma · PSE", "Provisional sum · PSE")
+                      : t("Wstępna suma", "Provisional sum")
                     : point?.generationStart && point.generationMw === null
                       ? t("Brak pełnych danych o produkcji", "Incomplete generation data")
                       : t(
@@ -792,18 +802,20 @@ function Dashboard({
                 onOpen={evidence}
               />
               <Stat
-                title={t("Udział OZE", "Renewable share")}
-                value={point?.renewablePercent ?? null}
-                digits={1}
-                unit="%"
+                title={
+                  pse ? t("Wiatr i słońce", "Wind and solar") : t("Udział OZE", "Renewable share")
+                }
+                value={pse ? mwToGw(windAndSolar(point)) : (point?.renewablePercent ?? null)}
+                digits={pse ? 2 : 1}
+                unit={pse ? "GW" : "%"}
                 detail={
                   pse
-                    ? t("Raport PSE nie podaje udziału OZE", "PSE does not report this share here")
+                    ? t("Łączna moc", "Combined output")
                     : t("W produkcji netto · Energy-Charts", "Of net generation · Energy-Charts")
                 }
                 icon={<Leaf size={19} />}
                 tone="renewable"
-                period={pse ? undefined : period}
+                period={period}
                 source="generation"
                 onOpen={evidence}
               />

@@ -227,3 +227,18 @@ let () =
          pair (report first) (`Assoc []);
          pair (change "nextLink" (`String "more") (report first)) `Null;
        ])
+
+let () =
+  let published = `String "2026-12-24 23:20:00" in
+  let delayed rows =
+    report (List.map (change "publication_ts_utc" published) rows)
+  in
+  List.iter
+    (fun (id, rows) ->
+      check
+        ("PSE " ^ id ^ " lag uses publication even on a late download")
+        (Archive.publication_delay_samples id ~date
+           ~fetched_at:(Option.get (Time.parse_utc "2026-12-25 11:15:00"))
+           (delayed rows)
+        = [ 5. ]))
+    [ ("fuel", first); ("system", [ pending; actual ]) ]

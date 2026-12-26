@@ -116,19 +116,23 @@ export const DailySummary = memo(function DailySummary({
             <Leaf size={20} />
           </span>
           <span className="story-kicker">
-            {t("Udział OZE w produkcji", "Renewable share of generation")}
+            {pse
+              ? t("Najwyższa łączna moc wiatru i słońca", "Peak wind and solar output combined")
+              : t("Udział OZE w produkcji", "Renewable share of generation")}
           </span>
           <h3>
-            {summary.share === null
-              ? t("Brak danych do obliczeń", "Insufficient data")
-              : numberLabel(summary.share, 1) + "%"}
+            {pse
+              ? summary.combinedPeak === null
+                ? t("Brak pomiarów", "No readings")
+                : numberLabel(mwToGw(summary.combinedPeak), 2) + " GW"
+              : summary.share === null
+                ? t("Brak danych do obliczeń", "Insufficient data")
+                : numberLabel(summary.share, 1) + "%"}
           </h3>
-          {pse && summary.share === null && (
+          {pse && summary.combinedPeak !== null && (
             <p>
-              {t(
-                "Raport PSE nie podaje udziału OZE ani odnawialnej części odpadów.",
-                "The PSE report gives neither a renewable share nor the renewable fraction of waste.",
-              )}
+              {t("Zakończone pomiary obejmują", "Completed readings cover")}{" "}
+              {time(summary.combinedCount)}
             </p>
           )}
           {summary.share !== null && (
@@ -142,7 +146,11 @@ export const DailySummary = memo(function DailySummary({
           )}
           <IntervalLinks
             items={summary.contributors}
-            title={t("Uwzględnione pomiary", "Readings used")}
+            title={
+              pse
+                ? t("Przedziały z maksimum", "Peak intervals")
+                : t("Uwzględnione pomiary", "Readings used")
+            }
             id="renewables"
             focus="timeline"
             ui={ui}
