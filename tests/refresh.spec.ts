@@ -138,3 +138,18 @@ test("changing date cancels the pending follow-up for the previous day", async (
   expect(previousRequests).toBe(previousTotal);
   expect(selectedRequests).toBe(selectedTotal);
 });
+
+test("a failed preload is handled before React starts and can be retried", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  let offline = true;
+  await page.route("**/api/v1/day?*", (route) =>
+    offline ? route.abort("connectionfailed") : route.fulfill({ json: fixtureDay() }),
+  );
+  await page.goto("/");
+  await expect(page.getByText("Nie udało się pobrać danych.", { exact: false })).toBeVisible();
+  expect(errors).toEqual([]);
+  offline = false;
+  await page.getByRole("button", { name: "Spróbuj ponownie" }).click();
+  await expect(page.locator(".stats-grid")).toBeVisible();
+});
