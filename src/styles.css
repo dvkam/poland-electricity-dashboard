@@ -50,7 +50,10 @@ input {
 }
 button,
 a,
-input {
+input,
+summary {
+  min-width: 24px;
+  min-height: 24px;
   -webkit-tap-highlight-color: transparent;
 }
 button {
@@ -63,7 +66,8 @@ a {
   color: inherit;
   text-decoration: none;
 }
-button:disabled {
+button:disabled,
+button[aria-disabled="true"] {
   cursor: not-allowed;
   opacity: 0.4;
 }
@@ -71,7 +75,7 @@ button:focus-visible,
 a:focus-visible,
 input:focus-visible,
 summary:focus-visible,
-.source-card:focus-visible {
+[tabindex="-1"]:focus-visible {
   outline: 3px solid var(--focus-ring);
   outline-offset: 4px;
 }
@@ -355,7 +359,7 @@ h1 {
   overflow-wrap: anywhere;
 }
 .source-card {
-  scroll-margin-top: 110px;
+  scroll-margin-top: 8px;
 }
 @media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
   button:active:not(:disabled):not(:focus-visible) {
@@ -467,13 +471,16 @@ a:focus-visible {
   margin-top: -2px;
 }
 .stat-value {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  column-gap: 8px;
   font-family: "Manrope", sans-serif;
   font-variant-numeric: tabular-nums;
   font-size: 37px;
   letter-spacing: -1.5px;
   font-weight: 750;
   margin: 8px 0 13px;
-  white-space: nowrap;
 }
 .stat-value small {
   font-family: "DM Sans", sans-serif;
@@ -481,7 +488,6 @@ a:focus-visible {
   letter-spacing: 0;
   font-weight: 400;
   color: var(--text-secondary);
-  margin-left: 8px;
 }
 .stat-detail {
   font-size: 12px;
@@ -504,6 +510,7 @@ a:focus-visible {
   color: #579c7d;
 }
 .currency-icon {
+  color: var(--text-secondary);
   font-size: 14px;
 }
 .primary-grid {
@@ -1093,6 +1100,10 @@ h2 {
   background: #f9fafb;
   box-shadow: 0 30px 100px #10203930;
 }
+.evidence-dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
 .evidence-dialog::backdrop {
   background: #17233277;
   backdrop-filter: blur(3px);
@@ -1104,14 +1115,14 @@ h2 {
   padding: 25px 30px;
   border-bottom: 1px solid var(--panel-border);
   background: white;
-  position: sticky;
-  top: 0;
-  z-index: 1;
+  flex-shrink: 0;
 }
 .dialog-heading h2 {
   font-size: 24px;
 }
 .dialog-content {
+  overflow: auto;
+  scroll-padding-block: 8px;
   padding: 25px 30px;
 }
 .dialog-intro {
@@ -1400,6 +1411,23 @@ h2 {
     margin-left: auto;
   }
 }
+@media (max-width: 730px) {
+  .breadcrumb {
+    flex-wrap: wrap;
+  }
+  .mix-list {
+    grid-template-columns: 1fr;
+  }
+}
+@media (pointer: coarse), (max-width: 600px) {
+  button,
+  a,
+  input,
+  summary {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
 @media (max-width: 600px) {
   .site-header {
     height: 70px;
@@ -1453,7 +1481,6 @@ h2 {
     font-size: 12px;
     letter-spacing: 1px;
     margin-bottom: 10px;
-    flex-wrap: wrap;
   }
   .date-controls {
     flex-direction: row;
@@ -1469,23 +1496,6 @@ h2 {
   }
   .date-picker input {
     width: 135px;
-  }
-  .icon-button,
-  .guidance > a,
-  .source-title a {
-    min-width: 44px;
-    min-height: 44px;
-  }
-  .refresh-button,
-  .date-picker input,
-  .segmented button,
-  .tariff-choices button,
-  .secondary-button,
-  .text-link,
-  .error-banner button,
-  .warning-banner button,
-  .disclosure summary {
-    min-height: 44px;
   }
   .refresh-button {
     flex-shrink: 0;
@@ -1548,13 +1558,12 @@ h2 {
     width: 15px;
   }
   .stat-value {
-    font-size: 29px;
+    font-size: clamp(23px, 7.5vw, 29px);
     margin: 9px 0 8px;
-    white-space: normal;
+    column-gap: 5px;
   }
   .stat-value small {
     font-size: 12px;
-    margin-left: 5px;
   }
   .stat-detail {
     font-size: 12px;
@@ -1712,7 +1721,6 @@ h2 {
     padding: 9px;
   }
   .mix-list {
-    grid-template-columns: 1fr;
     gap: 14px;
   }
   .mix-label {

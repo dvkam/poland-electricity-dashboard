@@ -130,7 +130,7 @@ function TariffCard({
       <p className="tariff-intro">
         Wybierz swoją sytuację i sprawdź, co te liczby oznaczają dla Ciebie.
       </p>
-      <div className="tariff-choices" aria-label="Rodzaj taryfy">
+      <div className="tariff-choices" role="group" aria-label="Rodzaj taryfy">
         {choices.map((choice) => (
           <button
             type="button"
@@ -197,6 +197,13 @@ export function App() {
   const { date, now, reading, preview, setPreview, selectReading, getPendingDate } =
     useDashboardDay();
   const currentDate = today(now);
+  const dateField = useRef<HTMLInputElement>(null);
+  const typingDate = useRef(false);
+  const refreshButton = useRef<HTMLButtonElement>(null);
+  // Let the native editor keep partially typed years until the date is valid.
+  useLayoutEffect(() => {
+    if (dateField.current) dateField.current.value = date;
+  }, [date]);
   const [presentation, setPresentation] = useState({ date, ui: initialView });
   const { ui } = presentation;
   const evidenceOpener = useRef<HTMLButtonElement | null>(null);
@@ -383,6 +390,10 @@ export function App() {
       { origin: triggerPoint(event), trigger: event.currentTarget },
     );
   }
+  function commitDate(input: HTMLInputElement) {
+    if (!input.value || !input.validity.valid) input.value = date;
+    else if (input.value !== date) dispatch({ type: "date.set", date: input.value });
+  }
   const sourceIssues = data?.sources.filter((source) => source.error);
   return (
     <>
@@ -438,7 +449,7 @@ export function App() {
           </span>
         </div>
       </header>
-      <main id="main" className="main">
+      <main id="main" className="main" tabIndex={-1}>
         <div className="page-heading">
           <div>
             <div className="breadcrumb">
@@ -466,13 +477,35 @@ export function App() {
                 Dzień danych
               </label>
               <input
+                ref={dateField}
                 id="selected-date"
                 type="date"
                 min={earliestDate}
                 max={currentDate}
-                value={date}
+                defaultValue={date}
                 data-command="date.set"
-                onChange={(event) => dispatch({ type: "date.set", date: event.target.value })}
+                onKeyDown={(event) => {
+                  const { key, altKey } = event;
+                  if (key === "Enter") {
+                    typingDate.current = false;
+                    commitDate(event.currentTarget);
+                  } else if (key === " " || key === "F4" || (altKey && key === "ArrowDown")) {
+                    // A selection from the native calendar commits immediately.
+                    typingDate.current = false;
+                  } else if (/^[0-9]$/.test(key) || key === "ArrowUp" || key === "ArrowDown") {
+                    typingDate.current = true;
+                  }
+                }}
+                onPointerDown={() => {
+                  typingDate.current = false;
+                }}
+                onChange={(event) => {
+                  if (!typingDate.current) commitDate(event.currentTarget);
+                }}
+                onBlur={(event) => {
+                  typingDate.current = false;
+                  commitDate(event.currentTarget);
+                }}
               />
               <button
                 type="button"
@@ -496,7 +529,7 @@ export function App() {
           </div>
         </div>
         <div className="status-strip">
-          <div>
+          <div role="status">
             <span className={`status-dot ${statusDotClass}`} />
             <span>{loading && !data ? "Pobieranie danych ze źródeł" : statusLabel}</span>
             {latestPoint && (
@@ -509,9 +542,10 @@ export function App() {
             )}
           </div>
           <button
+            ref={refreshButton}
             type="button"
             className="refresh-button"
-            disabled={loading}
+            aria-disabled={loading}
             data-command="day.refresh"
             onClick={() => dispatch({ type: "day.refresh" })}
           >
@@ -527,7 +561,10 @@ export function App() {
             <button
               type="button"
               data-command="day.retry"
-              onClick={() => dispatch({ type: "day.retry" })}
+              onClick={() => {
+                refreshButton.current?.focus();
+                dispatch({ type: "day.retry" });
+              }}
             >
               Spróbuj ponownie <ArrowRight size={15} />
             </button>

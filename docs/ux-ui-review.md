@@ -1,3 +1,32 @@
-# UX review archive
+# Dashboard journeys and accessibility
 
-The [22 November 2026 review](https://github.com/dvkam/poland-electricity-dashboard/blob/90be1c9b944e45464b4a70a0169b8b2a587bc9bd/docs/ux-ui-review.md) preserves reproduction evidence and component review history. See [component contracts](component-contracts.md) for the current inventory of shared controls, metric presenters, visual tokens, and calculation boundaries, and [issue #2](https://github.com/dvkam/poland-electricity-dashboard/issues/2) for open UX follow-up.
+[Issue #2](https://github.com/dvkam/poland-electricity-dashboard/issues/2) follows the [original review](https://github.com/dvkam/poland-electricity-dashboard/blob/90be1c9b944e45464b4a70a0169b8b2a587bc9bd/docs/ux-ui-review.md). The [component contracts](component-contracts.md) describe the shared controls and measurement rules.
+
+## Reproduce the review
+
+From the repository root with dependencies and the Chromium browser installed, run
+
+```sh
+PLAYWRIGHT_CHANNEL=chromium REPLAY_ONLY=1 pnpm exec playwright test tests/dashboard.spec.ts tests/triggers.spec.ts tests/commands.spec.ts tests/daily-summary.spec.ts tests/refresh.spec.ts
+```
+
+The tests intercept the day request and fix the clock. The 25 October 2026 fixture has 100 quarters. In the phone journey, the same minimum price occurs at 02:30 twice, first at UTC+2 and then at UTC+1. Begin with a cold 503, retry, visit the previous day, return and open the first minimum from the daily summary. Tap the second on the chart, open its source, close it and use Back and Forward. Return to the latest measurement, select the dynamic tariff and download the day's CSV. The two readings must have distinct URLs and offsets. Desktop tests also cover keyboard selection, sharing and the price-only, flow-only, guidance-only and empty cases.
+
+## Findings from Chromium
+
+The starting revision was `7f93c52`. The table lists observed failures and the fixes checked by [dashboard](../tests/dashboard.spec.ts) and [trigger](../tests/triggers.spec.ts) regressions.
+
+| Starting state and action                                                                                      | Observed result                                                                                                                                | Fix and regression                                                                                                                                                                                                                              |
+| -------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| With October 2026 selected, type a September 2025 date using the native date field.                            | React reset the partial year to 2026 after every digit.                                                                                        | Commit typed dates on Enter or blur so Back skips intermediate edits. Check a complete year, a cleared field and Back.                                                                                                                          |
+| During a failed historical load, activate the skip link and retry with Enter. Open the summary after recovery. | The hash changed without moving focus to its destination. Removing Retry left focus on the document body.                                      | Make the destinations focusable and transfer retry focus to Refresh, which stays mounted and rejects activation while busy. Check all three focus targets.                                                                                      |
+| Open prices at 320 px, then Shift+Tab to the preceding API link. Reopen general methodology.                   | The sticky header covered the top 34 px of the selected card and hid the preceding link. General methodology retained the old scroll position. | Scroll the body separately beneath the header. Check both focused positions, the introductory text on reopening, and a 250-character unbroken error.                                                                                            |
+| Load a 21.5 GW peak and inspect the 25 GW axis.                                                                | The quarter ticks read 6, 13 and 19 GW. With DM Sans, the unit touched the top tick.                                                           | Format exact values as 6,25, 12,5 and 18,75. Allow space for the unit. Check text and SVG bounds at 320, 390 and 1440 px.                                                                                                                       |
+| Display 1824,22 zł/MWh at 320 px and inspect the fuel list at 601 px.                                          | The price and its unit overflowed the card. The two fuel columns overlapped.                                                                   | Wrap units as a group and use a single fuel column below the two-column minimum. Check local overflow as well as document width.                                                                                                                |
+| Inspect the currency badge and controls on a wider screen.                                                     | The badge measured 3.29:1 and some actions were 17 px high.                                                                                    | Use the secondary text color and enforce 24 px minimum control dimensions, increased to 44 px for narrow or coarse-pointer layouts. Check rendered contrast and target bounds. Both charts have a separate range control for precise selection. |
+
+Pointer tests compare the center of each of the nine evidence openers, five disclosures, four tariff options and two chart modes with the rendered reveal origin. Keyboard and reduced-motion tests check immediate activation. Repeated activation must keep the last requested state and reselecting a mode must leave it still.
+
+## Remaining device checks
+
+These checks use headless Chromium and emulated touch and reduced motion. Keep [#2](https://github.com/dvkam/poland-electricity-dashboard/issues/2) open for the dashboard maintainer to verify the native calendar popup, touch precision and the operating system's reduced-motion setting on physical devices. Repeat the two 02:30 selections and listen for the correct offset using VoiceOver or TalkBack.

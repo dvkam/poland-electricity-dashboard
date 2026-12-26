@@ -65,6 +65,48 @@ test("API failure has an honest retry state", async ({ page }) => {
   await expect(page.locator(".stats-grid")).toHaveCount(0);
 });
 
+test("native date field accepts a typed year and restores an unfinished edit on blur", async ({
+  page,
+  browserName,
+}) => {
+  test.skip(browserName !== "chromium", "Segment order and keyboard editing are browser-specific");
+  await page.goto("/");
+  const date = page.getByLabel("Dzień danych");
+  await date.focus();
+  await page.keyboard.type("09092025");
+  await date.press("Enter");
+  await expect(date).toHaveValue("2025-09-09");
+  await expect(page.locator(".snapshot-date")).toHaveText("9 września 2025");
+  await date.fill("");
+  await date.blur();
+  await expect(date).toHaveValue("2025-09-09");
+  await expect(page).toHaveURL(/date=2025-09-09/);
+  await page.goBack();
+  await expect(date).toHaveValue("2026-10-25");
+});
+
+test("mixed digit and arrow date edits commit once on Enter", async ({ page, browserName }) => {
+  test.skip(browserName !== "chromium", "Segment order and keyboard editing are browser-specific");
+  await page.goto("/");
+  const initial = page.url();
+  const date = page.getByLabel("Dzień danych");
+  await date.focus();
+  await page.keyboard.type("09");
+  await date.press("ArrowDown");
+  await expect(date).toHaveValue("2026-09-24");
+  await date.press("ArrowRight");
+  await page.keyboard.type("2025");
+  await expect(date).toHaveValue("2025-09-24");
+  await expect(page).toHaveURL(initial);
+  await expect(page.locator(".snapshot-date")).toHaveText("25 października 2026");
+  await date.press("Enter");
+  await expect(page).toHaveURL(/date=2025-09-24/);
+  await expect(page.locator(".snapshot-date")).toHaveText("24 września 2025");
+  await page.goBack();
+  await expect(page).toHaveURL(initial);
+  await expect(date).toHaveValue("2026-10-25");
+});
+
 test("a malformed quarter grid is rejected before rendering", async ({ page }) => {
   await page.route("**/api/v1/day?*", (route) => {
     const day = fixtureDay();
@@ -147,22 +189,49 @@ test("failed date changes never relabel the previous day's measurements", async 
   expect(
     await page.evaluate(() => window.dashboard.dispatch({ type: "navigate", to: "stories" })),
   ).toMatchObject({ ok: false });
-  await page.getByRole("button", { name: "Spróbuj ponownie" }).click();
+  await page.getByRole("link", { name: "Przejdź do treści" }).press("Enter");
+  await expect(page.getByRole("main")).toBeFocused();
+  await page.getByRole("button", { name: "Spróbuj ponownie" }).press("Enter");
   await expect(page.getByLabel("Dzień danych")).toHaveValue("2026-09-14");
   await expect(summary).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Podsumowanie dnia" })).toBeVisible();
+  await expect(page.locator(".refresh-button")).toBeFocused();
+  await summary.press("Enter");
+  await expect(page.getByRole("heading", { name: "Podsumowanie dnia" })).toBeFocused();
   expect(attempts).toBe(2);
 });
 
 test("mobile design remains readable at narrow widths", async ({ page }) => {
+  const day = fixtureDay();
+  for (const point of day.points) point.rcePlnMwh = 1824.22;
+  await page.route("**/api/v1/day?*", (route) => route.fulfill({ json: day }));
   await page.goto("/");
   await expect(page.locator(".stats-grid")).toBeVisible();
-  for (const width of [320, 390, 768, 1440]) {
+  for (const width of [320, 390, 601, 768, 1440]) {
     await page.setViewportSize({ width, height: 900 });
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
     ).toBeTruthy();
     await expect(page.locator(".snapshot-date")).toBeVisible();
+    expect(
+      await page
+        .locator(".stat, .mix-row")
+        .evaluateAll((items) =>
+          items.filter((el) => el.scrollWidth > el.clientWidth).map((el) => el.textContent),
+        ),
+    ).toEqual([]);
+    const minimum = width <= 600 ? 44 : 24;
+    expect(
+      await page.locator("button, a, input, summary").evaluateAll(
+        (items, size) =>
+          items
+            .filter((el) => {
+              const { height, width } = el.getBoundingClientRect();
+              return height > 0 && (width < size || height < size);
+            })
+            .map((el) => el.textContent),
+        minimum,
+      ),
+    ).toEqual([]);
   }
 });
 
@@ -244,6 +313,19 @@ async function expectChartTicksInside(svg: Locator, yAxisUnit?: string) {
     )
     .toEqual([]);
 }
+
+test("25 GW axes show exact quarter ticks even at phone width", async ({ page }) => {
+  const day = fixtureDay();
+  day.points[0]!.demandMw = 21500;
+  await page.route("**/api/v1/day?*", (route) => route.fulfill({ json: day }));
+  await page.goto("/");
+  const chart = page.locator(".chart-container svg");
+  await expect(chart.locator("g > .axis-label")).toHaveText(["0", "6,25", "12,5", "18,75", "25"]);
+  for (const width of [320, 390, 1440]) {
+    await page.setViewportSize({ width, height: 800 });
+    await expectChartTicksInside(chart, "GW");
+  }
+});
 
 for (const width of [320, 390]) {
   test.describe(`touch UX at ${width}px`, () => {
@@ -375,7 +457,7 @@ test("mobile secondary text and chart ticks contrast with their panels; evidence
   await expect(card).toBeFocused();
   const ratios = await page
     .locator(
-      ".stat-detail, .chart-footnote, .axis-label, .data-bar small, .source-card p, .source-card dt, .source-card dd, .source-endpoint",
+      ".currency-icon, .stat-detail, .chart-footnote, .axis-label, .data-bar small, .source-card p, .source-card dt, .source-card dd, .source-endpoint",
     )
     .evaluateAll((labels) => {
       function luminance(color: string) {
@@ -432,4 +514,53 @@ test("mobile secondary text and chart ticks contrast with their panels; evidence
   ]) {
     expect((await target.boundingBox())?.height).toBeGreaterThanOrEqual(44);
   }
+});
+
+test.describe("phone reading journey", () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, reducedMotion: "reduce" });
+
+  test("recovers a partial publication and revisits the repeated hour before exporting", async ({
+    page,
+  }) => {
+    const day = fixtureDay();
+    day.sources.push({ ...day.sources[0]!, id: "prices", name: "PSE RCE" });
+    for (const [index, point] of day.points.entries()) {
+      point.rcePlnMwh = index === 10 || index === 14 ? -42 : null;
+    }
+    let offline = true;
+    await page.route("**/api/v1/day?date=2026-10-25", (route) =>
+      offline ? route.fulfill({ status: 503 }) : route.fulfill({ json: day }),
+    );
+    await page.goto("/");
+    await expect(page.getByRole("alert")).toBeVisible();
+    await expect(page.locator('a[href="#stories-heading"]')).toHaveCount(0);
+    offline = false;
+    await page.getByRole("button", { name: "Spróbuj ponownie" }).tap();
+    const slider = page.locator("#price-slider");
+    await expect(slider).toHaveValue("55");
+    await page.getByRole("button", { name: "Poprzedni dzień" }).tap();
+    await expect(slider).toHaveAttribute("max", "95");
+    await page.getByRole("button", { name: "Następny dzień" }).tap();
+    await page.getByText("Przedziały z minimum (2)").tap();
+    await page.getByRole("button", { name: "02:30–02:45 (UTC+2)" }).tap();
+    await expect(slider).toHaveValue("10");
+    await page.locator(".price-chart .quarter-target").nth(14).tap();
+    await expect(slider).toHaveAttribute("aria-valuetext", "02:30–02:45 (UTC+1)");
+    const trigger = page.getByRole("button", { name: "Źródło i definicja RCE" });
+    await trigger.tap();
+    await expect(page.locator('[data-source="prices"]')).toBeFocused();
+    await page.getByRole("button", { name: "Zamknij panel źródeł" }).tap();
+    await expect(trigger).toBeFocused();
+    await page.goBack();
+    await expect(slider).toHaveValue("10");
+    await page.goForward();
+    await expect(slider).toHaveValue("14");
+    await page.getByRole("button", { name: "Ostatni pomiar" }).tap();
+    await expect(slider).toHaveValue("55");
+    await page.getByRole("button", { name: "Dynamiczna" }).tap();
+    await expect(page.locator(".tariff-explanation")).toContainText("innego indeksu niż RCE");
+    const download = page.waitForEvent("download");
+    await page.getByRole("button", { name: "Pobierz CSV" }).tap();
+    expect((await download).suggestedFilename()).toBe("prad-polski-2026-10-25.csv");
+  });
 });
