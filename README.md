@@ -41,7 +41,7 @@ api.dispatch({ type: "timeline.view", view: "demand" });
 
 ## Verify
 
-Run `pnpm run check` and `opam exec -- dune runtest --root backend`. The [CI workflow](.github/workflows/check.yml) runs fixture-backed browser and source checks without live feeds. To run the full browser suite locally, run `pnpm run test:e2e` with both services started and the replay executable built (`opam exec -- dune build --root backend test/replay_day.exe`). Set `PLAYWRIGHT_CHANNEL=chromium` to use Playwright Chromium instead of installed Edge.
+Run `pnpm run check` and `opam exec -- dune runtest --root backend`. The [CI workflow](.github/workflows/check.yml) runs fixture-backed browser and source checks without live feeds. To run the full browser suite locally, run `pnpm run test:e2e` with both services started and the replay executable built (`opam exec -- dune build --root backend test/replay_day.exe`). The default browser is installed Edge. Set `PLAYWRIGHT_BROWSER` to `chromium`, `firefox` or `webkit` to select an installed Playwright browser. The CI setting `PLAYWRIGHT_CHANNEL=chromium` still works. See the [cross-browser checks](docs/ux-ui-review.md#cross-browser-checks) for a fixture-only run.
 
 ## Sources and history
 
