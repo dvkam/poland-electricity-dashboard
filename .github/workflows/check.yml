@@ -17,6 +17,7 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm run check
+      - run: node tests/api_proxy.mjs
   backend:
     runs-on: ubuntu-latest
     steps:
@@ -27,6 +28,8 @@ jobs:
       - run: opam install ./backend --deps-only --with-test --locked --yes
       - run: opam lint backend/prad_polski.opam backend/prad_polski.opam.locked
       - run: opam exec -- dune build --root backend
+      - name: Verify the PSE-first API with paginated synthetic data
+        run: python3 -B tests/pse_primary.py
       - name: Restore and verify an archive through a read-only API
         run: python3 -B tests/archive_drill.py
       - run: opam exec -- dune runtest --root backend

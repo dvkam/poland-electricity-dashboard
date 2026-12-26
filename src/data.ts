@@ -21,6 +21,13 @@ export const sourceSchema = z.object({
   name: z.string(),
   url: z.url(),
   endpoint: z.url(),
+  demandEndpoint: z.optional(z.url()),
+  demandFetchedAt: z.optional(z.nullable(timestamp)),
+  demandCached: z.optional(z.boolean()),
+  demandRevalidating: z.optional(z.boolean()),
+  demandError: z.optional(z.nullable(z.string())),
+  fuelRevalidating: z.optional(z.boolean()),
+  fuelError: z.optional(z.nullable(z.string())),
   note: z.string(),
   fetchedAt: z.nullable(timestamp),
   providerGeneratedAt: z.optional(z.nullable(timestamp)),
@@ -119,6 +126,35 @@ export type Day = z.infer<typeof daySchema>;
 export type Point = z.infer<typeof pointSchema>;
 export type Source = z.infer<typeof sourceSchema>;
 export type SourceId = Source["id"];
+
+export function isPseGeneration(source: Source): boolean {
+  return (
+    source.id === "generation" &&
+    source.endpoint.startsWith("https://api.raporty.pse.pl/api/his-gen-pal-sire?")
+  );
+}
+
+// The generation source has a combined error and refresh flag for the page banner.
+// The two reports can arrive or fail independently.
+export function sourceReports(source: Source): Source[] {
+  if (!isPseGeneration(source) || !source.demandEndpoint) return [source];
+  return [
+    {
+      ...source,
+      error: source.fuelError === undefined ? source.error : source.fuelError,
+      revalidating: source.fuelRevalidating ?? source.revalidating,
+    },
+    {
+      ...source,
+      endpoint: source.demandEndpoint,
+      providerGeneratedAt: null,
+      fetchedAt: source.demandFetchedAt ?? null,
+      error: source.demandError ?? null,
+      revalidating: source.demandRevalidating,
+      cached: source.demandCached ?? false,
+    },
+  ];
+}
 
 const timeFormatter = new Intl.DateTimeFormat("pl-PL", {
   timeZone: "Europe/Warsaw",

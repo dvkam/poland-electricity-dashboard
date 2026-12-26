@@ -41,7 +41,7 @@ import {
 } from "./commands";
 import type { CommandResult, Dispatch, ViewState } from "./commands";
 import { DailySummary } from "./DailySummary";
-import { summarize } from "./daySummary";
+import { summarize, windAndSolar } from "./daySummary";
 import { FlowMap } from "./FlowMap";
 import { Timeline } from "./Timeline";
 import { PriceChart } from "./PriceChart";
@@ -52,6 +52,8 @@ import { earliestDate, readingIndex, shareReadingHref } from "./readingLink";
 import {
   fuelSharePercent,
   intervalLabel,
+  isPseGeneration,
+  sourceReports,
   guidanceHourInterval,
   latestIndex,
   mwToGw,
@@ -60,9 +62,9 @@ import {
 } from "./data";
 import type { Point, SourceId, Tariff } from "./data";
 
-function Mix({ point }: { point: Point | undefined }) {
+function Mix({ point, pse }: { point: Point | undefined; pse: boolean }) {
   const t = useTranslation();
-  const { fuels, numberLabel, generationIntervalLabel } = useLabels();
+  const { fuels, numberLabel, generationIntervalLabel } = useLabels(pse);
   return (
     <section className="panel mix-panel">
       <div className="panel-heading">
@@ -91,16 +93,25 @@ function Mix({ point }: { point: Point | undefined }) {
         })}
       </div>
       <p className="chart-footnote">
-        {t(
-          "Magazyny obejmują elektrownie szczytowo-pompowe i baterie, jeśli źródło podaje ich moc.",
-          "Storage includes pumped hydro and batteries where the source reports their output.",
-        )}{" "}
-        {point?.pumpingMw == null
-          ? t(
-              "Brak danych o poborze mocy na pompowanie wody.",
-              "No data on power used for pumping.",
-            )
-          : `${t("Pompy pobierały średnio", "Pumps drew an average of")} ${numberLabel(point.pumpingMw, 0)} MW.`}
+        {pse ? (
+          t(
+            "Udziały odnoszą się do wstępnej sumy według paliw. Odpady wliczamy do pozostałych źródeł, jeśli raport je wykazuje. PSE nie wykazuje osobno baterii ani poboru mocy na pompowanie w tym raporcie.",
+            "Shares are based on the provisional sum by fuel. Other includes waste when reported. This PSE report gives no separate figures for batteries or power used for pumping.",
+          )
+        ) : (
+          <>
+            {t(
+              "Magazyny obejmują elektrownie szczytowo-pompowe i baterie, jeśli źródło podaje ich moc.",
+              "Storage includes pumped hydro and batteries where the source reports their output.",
+            )}{" "}
+            {point?.pumpingMw == null
+              ? t(
+                  "Brak danych o poborze mocy na pompowanie wody.",
+                  "No data on power used for pumping.",
+                )
+              : `${t("Pompy pobierały średnio", "Pumps drew an average of")} ${numberLabel(point.pumpingMw, 0)} MW.`}
+          </>
+        )}
       </p>
     </section>
   );
@@ -223,14 +234,6 @@ export function App() {
       language === "pl"
         ? "Prąd Polski | Produkcja energii, zapotrzebowanie i ceny RCE"
         : "Prąd Polski | Electricity generation, demand and RCE prices in Poland";
-    document
-      .querySelector('meta[name="description"]')
-      ?.setAttribute(
-        "content",
-        language === "pl"
-          ? "Produkcja energii elektrycznej w Polsce, zapotrzebowanie, przepływy na granicach i ceny RCE. Dane PSE i Energy-Charts od 14 czerwca 2024 r."
-          : "Explore Poland’s electricity generation, demand, cross-border flows and RCE prices. PSE and Energy-Charts data since 14 June 2024.",
-      );
   }, [language]);
   return (
     <LanguageContext value={language}>
@@ -246,8 +249,6 @@ function Dashboard({
   setLanguage: (next: Language) => void;
 }) {
   const t = useTranslation();
-  const { fullTime, dateLabel, generationIntervalLabel, observationStatus, fallbackInterval } =
-    useLabels();
   const { date, now, reading, preview, setPreview, selectReading, getPendingDate } =
     useDashboardDay();
   const currentDate = today(now);
@@ -266,7 +267,25 @@ function Dashboard({
     evidenceOpener.current = null;
   }, []);
   const { data, error, loading, refresh } = useDay(date);
-  const summary = useMemo(() => (data ? summarize(data.points, now, t) : null), [data, now, t]);
+  const pse = data?.sources.some(isPseGeneration) ?? false;
+  const { fullTime, dateLabel, generationIntervalLabel, observationStatus, fallbackInterval } =
+    useLabels(pse);
+  useLayoutEffect(() => {
+    const providers = pse ? "PSE" : t("PSE i Energy-Charts", "PSE and Energy-Charts");
+    document
+      .querySelector('meta[name="description"]')
+      ?.setAttribute(
+        "content",
+        t(
+          `Produkcja energii elektrycznej w Polsce, zapotrzebowanie, przepływy na granicach i ceny RCE. Dane ${providers} od 14 czerwca 2024 r.`,
+          `Explore Poland’s electricity generation, demand, cross-border flows and RCE prices. ${providers} data since 14 June 2024.`,
+        ),
+      );
+  }, [pse, t]);
+  const summary = useMemo(
+    () => (data ? summarize(data.points, now, t, pse) : null),
+    [data, now, t, pse],
+  );
   const availableDisclosures = useMemo(
     () => ({
       borders: summary !== null,
@@ -389,8 +408,14 @@ function Dashboard({
         case "source.open": {
           const source = data?.sources.find((entry) => entry.id === action.source);
           if (!source) return { ok: false, error: "Source is not available" };
-          const href = action.link === "provider" ? source.url : source.endpoint;
-          if (!/^https?:\/\//i.test(href)) return { ok: false, error: "Unsupported source URL" };
+          const href =
+            action.link === "provider"
+              ? source.url
+              : action.link === "demand"
+                ? isPseGeneration(source) && source.demandEndpoint
+                : source.endpoint;
+          if (!href || !/^https?:\/\//i.test(href))
+            return { ok: false, error: "Unsupported source URL" };
           window.open(href, "_blank", "noreferrer");
           break;
         }
@@ -428,6 +453,11 @@ function Dashboard({
     ],
   );
   const followingLatest = selection === null;
+  const period = point ? generationIntervalLabel(point) : undefined;
+  const lastReading = (latestReading: Pick<Point, "start" | "end"> | undefined) =>
+    followingLatest && latestReading
+      ? `${t("Ostatni odczyt", "Latest reading")} · ${intervalLabel(latestReading)}`
+      : undefined;
   const snapshot = useMemo(
     () => ({
       language,
@@ -458,7 +488,16 @@ function Dashboard({
     if (!input.value || !input.validity.valid) input.value = date;
     else if (input.value !== date) dispatch({ type: "date.set", date: input.value });
   }
-  const sourceIssues = data?.sources.filter((source) => source.error);
+  const sourceIssues = data?.sources.flatMap((source) =>
+    sourceReports(source)
+      .filter((report) => report.error)
+      .map((report) => {
+        if (!isPseGeneration(source)) return t(source.name, sourceName(source));
+        return report.endpoint === source.demandEndpoint
+          ? t("PSE · zapotrzebowanie", "PSE · demand")
+          : t("PSE · produkcja według paliw", "PSE · generation by fuel");
+      }),
+  );
   return (
     <>
       <CommandLink
@@ -658,7 +697,7 @@ function Dashboard({
         {sourceIssues && sourceIssues.length > 0 && (
           <div className="warning-banner" role="status">
             {t("Błąd pobierania lub zapisu danych:", "Could not fetch or save data from:")}{" "}
-            {sourceIssues.map((source) => t(source.name, sourceName(source))).join(", ")}.
+            {sourceIssues.join(", ")}.
             <button type="button" data-command="evidence.open" onClick={(event) => evidence(event)}>
               {t("Sprawdź źródła", "Check sources")} <ArrowUpRight size={14} />
             </button>
@@ -718,36 +757,65 @@ function Dashboard({
                 value={mwToGw(point?.demandMw)}
                 digits={2}
                 unit="GW"
-                detail={t("Moc pobierana z sieci", "Power drawn from the grid")}
+                detail={
+                  pse
+                    ? point?.demandMw == null
+                      ? t("Brak odczytu PSE w tym kwadransie", "No PSE reading for this interval")
+                      : t("Zapotrzebowanie krajowe", "National demand")
+                    : t("Moc pobierana z sieci", "Power drawn from the grid")
+                }
                 icon={<Activity size={19} />}
-                period={point ? generationIntervalLabel(point) : undefined}
+                period={
+                  pse && point?.demandMw == null ? lastReading(summary?.demand?.latest) : period
+                }
                 source="generation"
                 onOpen={evidence}
               />
               <Stat
-                title={t("Produkcja netto", "Net generation")}
+                title={
+                  pse
+                    ? t("Produkcja według paliw", "Generation by fuel")
+                    : t("Produkcja netto", "Net generation")
+                }
                 value={mwToGw(point?.generationMw)}
                 digits={2}
                 unit="GW"
                 detail={
-                  point?.generationStart && point.generationMw === null
-                    ? t("Brak pełnych danych o produkcji", "Incomplete generation data")
-                    : t("Produkcja publiczna · Energy-Charts", "Public generation · Energy-Charts")
+                  pse
+                    ? point?.generationMw == null
+                      ? t("Brak pełnych danych PSE", "Incomplete PSE data")
+                      : t("Wstępna suma", "Provisional sum")
+                    : point?.generationStart && point.generationMw === null
+                      ? t("Brak pełnych danych o produkcji", "Incomplete generation data")
+                      : t(
+                          "Produkcja publiczna · Energy-Charts",
+                          "Public generation · Energy-Charts",
+                        )
                 }
                 icon={<Zap size={19} />}
-                period={point ? generationIntervalLabel(point) : undefined}
+                period={
+                  pse && point?.generationMw == null
+                    ? lastReading(summary?.generation.latest)
+                    : period
+                }
                 source="generation"
                 onOpen={evidence}
               />
               <Stat
-                title={t("Udział OZE", "Renewable share")}
-                value={point?.renewablePercent ?? null}
-                digits={1}
-                unit="%"
-                detail={t("W produkcji netto · Energy-Charts", "Of net generation · Energy-Charts")}
+                title={
+                  pse ? t("Wiatr i słońce", "Wind and solar") : t("Udział OZE", "Renewable share")
+                }
+                value={pse ? mwToGw(windAndSolar(point)) : (point?.renewablePercent ?? null)}
+                digits={pse ? 2 : 1}
+                unit={pse ? "GW" : "%"}
+                detail={
+                  pse
+                    ? t("Łączna moc", "Combined output")
+                    : t("W produkcji netto · Energy-Charts", "Of net generation · Energy-Charts")
+                }
                 icon={<Leaf size={19} />}
                 tone="renewable"
-                period={point ? generationIntervalLabel(point) : undefined}
+                period={period}
                 source="generation"
                 onOpen={evidence}
               />
@@ -790,7 +858,7 @@ function Dashboard({
               <PriceChart day={data} selected={selected} dispatch={dispatch} />
               <TariffCard tariff={ui.tariff} origin={ui.origins.tariff} dispatch={dispatch} />
             </div>
-            <Mix point={point} />
+            <Mix point={point} pse={pse} />
             <div className="data-bar">
               <div>
                 <Database size={19} />
@@ -798,7 +866,11 @@ function Dashboard({
                   <b>
                     {t("Dane za", "Data for")} {dateLabel(date)}
                   </b>
-                  <small>PSE · Energy-Charts · Fraunhofer ISE · ENTSO-E</small>
+                  <small>
+                    {pse
+                      ? "Polskie Sieci Elektroenergetyczne (PSE)"
+                      : "PSE · Energy-Charts · Fraunhofer ISE · ENTSO-E"}
+                  </small>
                 </span>
               </div>
               <button

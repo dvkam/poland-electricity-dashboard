@@ -3,9 +3,10 @@ import { readFileSync } from "node:fs";
 import { gunzipSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
 import { z as classic } from "zod";
-import { fixtureDay } from "../tests/fixtures";
+import { fixtureDay, fixturePseDay } from "../tests/fixtures";
 import {
   daySchema,
+  isPseGeneration,
   latestIndex,
   numberLabel,
   pointSchema,
@@ -23,6 +24,13 @@ const classicSourceSchema = classic.object({
   name: classic.string(),
   url: classic.string().url(),
   endpoint: classic.string().url(),
+  demandEndpoint: classic.string().url().optional(),
+  demandFetchedAt: classicTimestamp.nullable().optional(),
+  demandCached: classic.boolean().optional(),
+  demandRevalidating: classic.boolean().optional(),
+  demandError: classic.string().nullable().optional(),
+  fuelRevalidating: classic.boolean().optional(),
+  fuelError: classic.string().nullable().optional(),
   note: classic.string(),
   fetchedAt: classicTimestamp.nullable(),
   providerGeneratedAt: classicTimestamp.nullable().optional(),
@@ -180,6 +188,16 @@ describe("dashboard boundary schema equivalence", () => {
     const recording = new URL("../tests/archived-day.json.gz", import.meta.url);
     const archivedDay: unknown = JSON.parse(gunzipSync(readFileSync(recording)).toString("utf8"));
     expectEquivalent(archivedDay, true);
+  });
+
+  it("preserves PSE report metadata and identifies the provider by feed and endpoint", () => {
+    const pse = fixturePseDay();
+    expectEquivalent(pse, true);
+    const fuel = pse.sources[0]!;
+    expect(isPseGeneration(fuel)).toBe(true);
+    expect(isPseGeneration({ ...fuel, id: "flows" })).toBe(false);
+    expect(isPseGeneration({ ...fuel, endpoint: fuel.demandEndpoint! })).toBe(false);
+    expectEquivalent(withSource({ ...fuel, demandFetchedAt: "invalid" }), false);
   });
 
   it("agrees on point counts outside the allowed range", () => {

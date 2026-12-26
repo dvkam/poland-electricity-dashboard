@@ -4,7 +4,7 @@ import { Disclosure } from "./Disclosure";
 import { memo } from "react";
 import type { Dispatch, ViewState } from "./commands";
 import { ArrowUpRight, Leaf, Sun, Zap } from "lucide-react";
-import { intervalLabel, mwToGw } from "./data";
+import { intervalLabel, isPseGeneration, mwToGw } from "./data";
 import type { Day } from "./data";
 import { coveredTime } from "./daySummary";
 import type { DaySummary, Reading } from "./daySummary";
@@ -72,6 +72,7 @@ export const DailySummary = memo(function DailySummary({
 }) {
   const t = useTranslation();
   const { numberLabel } = useLabels();
+  const pse = day.sources.some(isPseGeneration);
   const time = (count: number) => coveredTime(count, day.points.length, t);
   return (
     <section className="stories-section" aria-labelledby="stories-heading">
@@ -86,7 +87,9 @@ export const DailySummary = memo(function DailySummary({
             <Sun size={20} />
           </span>
           <span className="story-kicker">
-            {t("Najwyższa średnia moc fotowoltaiki", "Highest average solar output")}
+            {pse
+              ? t("Najwyższy odczyt fotowoltaiki", "Highest solar reading")
+              : t("Najwyższa średnia moc fotowoltaiki", "Highest average solar output")}
           </span>
           <h3>
             {summary.peak === null
@@ -113,13 +116,25 @@ export const DailySummary = memo(function DailySummary({
             <Leaf size={20} />
           </span>
           <span className="story-kicker">
-            {t("Udział OZE w produkcji", "Renewable share of generation")}
+            {pse
+              ? t("Najwyższa łączna moc wiatru i słońca", "Peak wind and solar output combined")
+              : t("Udział OZE w produkcji", "Renewable share of generation")}
           </span>
           <h3>
-            {summary.share === null
-              ? t("Brak danych do obliczeń", "Insufficient data")
-              : numberLabel(summary.share, 1) + "%"}
+            {pse
+              ? summary.combinedPeak === null
+                ? t("Brak pomiarów", "No readings")
+                : numberLabel(mwToGw(summary.combinedPeak), 2) + " GW"
+              : summary.share === null
+                ? t("Brak danych do obliczeń", "Insufficient data")
+                : numberLabel(summary.share, 1) + "%"}
           </h3>
+          {pse && summary.combinedPeak !== null && (
+            <p>
+              {t("Zakończone pomiary obejmują", "Completed readings cover")}{" "}
+              {time(summary.combinedCount)}
+            </p>
+          )}
           {summary.share !== null && (
             <p>
               {t(
@@ -131,7 +146,11 @@ export const DailySummary = memo(function DailySummary({
           )}
           <IntervalLinks
             items={summary.contributors}
-            title={t("Uwzględnione pomiary", "Readings used")}
+            title={
+              pse
+                ? t("Przedziały z maksimum", "Peak intervals")
+                : t("Uwzględnione pomiary", "Readings used")
+            }
             id="renewables"
             focus="timeline"
             ui={ui}

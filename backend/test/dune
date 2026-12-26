@@ -27,3 +27,8 @@
  (name test_chart)
  (modules test_chart)
  (libraries grid lwt.unix unix yojson))
+
+(test
+ (name test_pse_power)
+ (modules test_pse_power)
+ (libraries grid yojson))

@@ -10,9 +10,29 @@ type 'a snapshot = {
   source : Yojson.Safe.t;
 }
 
-let feeds = [ "generation"; "flows"; "prices"; "guidance" ]
+(* PSE fuel and load are independently published, retrieved and archived.
+   Use the same setting when inspecting or restoring an experimental archive. *)
+let pse_primary =
+  match Sys.getenv_opt "GENERATION_SOURCE" with
+  | Some "pse" -> true
+  | None | Some "energy-charts" -> false
+  | _ -> invalid_arg "GENERATION_SOURCE must be pse or energy-charts"
+
+let feeds =
+  (if pse_primary then [ "fuel"; "system" ] else [ "generation" ])
+  @ [ "flows"; "prices"; "guidance" ]
 
 let source_metadata = function
+  | "fuel" ->
+      ( "PSE · produkcja według paliw i zapotrzebowanie",
+        "Wstępna suma według paliw obejmuje elektrownie szczytowo-pompowe oraz \
+         odpady, jeśli raport je wykazuje. PSE nie wyróżnia tu baterii. \
+         Zapotrzebowanie pochodzi z raportu his-wlk-cal.",
+        "https://api.raporty.pse.pl/" )
+  | "system" ->
+      ( "PSE · zapotrzebowanie",
+        "Zapotrzebowanie na moc w KSE według raportu his-wlk-cal.",
+        "https://raporty.pse.pl/report/his-wlk-cal" )
   | "generation" ->
       ( "Energy-Charts · Fraunhofer ISE",
         "Publiczna produkcja netto i zapotrzebowanie według ENTSO-E. Magazyny \
@@ -39,12 +59,28 @@ let endpoint ~date feed =
   let pse report extra =
     "https://api.raporty.pse.pl/api/" ^ report ^ "?$filter="
     ^ Uri.pct_encode ("business_date eq '" ^ date ^ "'" ^ extra)
-    ^ "&$first=500"
+    ^
+    if not pse_primary then "&$first=500"
+    else
+      (* 100 quarters x 15 fuels fit even on a 25-hour Warsaw day.
+            Retain every field used for validation, grouping and provenance. *)
+      let fields =
+        match feed with
+        | "fuel" -> "period_utc,alias_entsoe,value"
+        | "system" -> "period_utc,demand"
+        | "flows" -> "period_utc,section_code,value"
+        | "prices" -> "period_utc,rce_pln"
+        | _ -> "is_active,usage_fcst"
+      in
+      "&$first=1600&$select=business_date,dtime_utc,publication_ts_utc,"
+      ^ fields
   in
   match feed with
   | "generation" ->
       "https://api.energy-charts.info/v2/public_power?country=pl&start=" ^ date
       ^ "&end=" ^ date
+  | "fuel" -> pse "his-gen-pal-sire" ""
+  | "system" -> pse "his-wlk-cal" ""
   | "flows" -> pse "przeplywy-mocy" ""
   | "prices" -> pse "rce-pln" ""
   | _ -> pse "pdgsz" " and is_active eq true"
@@ -366,6 +402,24 @@ let publication_delay_samples feed ~date ~fetched_at payload =
       | Some finish when fetched_at -. finish <= 86400. ->
           [ positive_minutes (fetched_at -. finish) ]
       | _ -> [])
+  | "fuel" | "system" -> (
+      (* PSE republishes the whole day. Compare the latest measured quarter
+         with its publication time, independent of when we downloaded it. *)
+      let latest =
+        Hashtbl.fold
+          (fun start published latest ->
+            match latest with
+            | Some (t, _) when t >= start -> latest
+            | _ -> Some (start, published))
+          (Pse_power.editions ~date ~id:feed payload)
+          None
+      in
+      match latest with
+      | None -> []
+      | Some (start, published) ->
+          let delay = Ptime.to_float_s published -. (start +. 900.) in
+          if delay >= 0. && delay <= 86400. then [ positive_minutes delay ]
+          else [])
   | "guidance" ->
       Normalize.list (Normalize.field "value" payload)
       |> List.filter_map (fun row ->
@@ -499,8 +553,14 @@ let pse_intervals feed payload =
   | _ -> []
 
 let intervals feed date payload =
-  if feed = "generation" then generation_intervals date payload
-  else pse_intervals feed payload
+  match feed with
+  | "generation" -> generation_intervals date payload
+  | "fuel" | "system" ->
+      Pse_power.editions ~date ~id:feed payload
+      |> Hashtbl.to_seq_keys
+      |> Seq.map (fun t -> (t, t +. 900.))
+      |> List.of_seq
+  | _ -> pse_intervals feed payload
 
 let latest_complete_interval snapshot previous =
   let { feed; date; _ } = snapshot.identity in

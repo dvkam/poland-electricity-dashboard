@@ -10,7 +10,10 @@ type resource = {
   id : string;
 }
 
-let directory = Option.value ~default:"../data" (Sys.getenv_opt "DATA_DIR")
+let directory =
+  Option.value
+    ~default:(if Archive.pse_primary then "../data-pse" else "../data")
+    (Sys.getenv_opt "DATA_DIR")
 
 let archive_read_only () =
   match Sys.getenv_opt "ARCHIVE_READ_ONLY" with
@@ -69,12 +72,8 @@ let known_flow_section code =
     ("UA_DOB" :: Normalize.border_codes)
 
 let matches_pse_quarter row finish =
-  let clock t = String.sub (Time.iso t) 11 5 in
   match Normalize.field "period_utc" row with
-  | `String period ->
-      let first = clock (finish -. 900.) and last = clock finish in
-      period = first ^ " - " ^ last
-      || (last = "00:00" && period = first ^ " - 24:00")
+  | `String period -> Pse_power.matches_quarter period finish
   | _ -> false
 
 let valid_pse_row ~date id row =
@@ -126,7 +125,7 @@ let valid_pse_row ~date id row =
           | None -> false)
   | _ -> false
 
-let validate ~date id payload =
+let validate_page ~date id payload =
   let payload =
     if id = "generation" then
       try Power_chart.normalize ~date payload
@@ -142,7 +141,12 @@ let validate ~date id payload =
       raise
         (Source_error "Źródło nie opublikowało jeszcze danych dla tego dnia.")
   | `List rows when id <> "generation" ->
-      if not (List.for_all (valid_pse_row ~date id) rows) then
+      let valid =
+        match id with
+        | "fuel" | "system" -> Pse_power.validate_row ~date ~id
+        | _ -> valid_pse_row ~date id
+      in
+      if not (List.for_all valid rows) then
         raise (Source_error "Raport PSE zawiera nieprawidłowy wiersz lub datę.")
   | `List _ -> (
       match Normalize.field "production_types" payload with
@@ -150,6 +154,22 @@ let validate ~date id payload =
       | _ ->
           raise (Source_error "Odpowiedź źródła nie zawiera serii produkcji."))
   | _ -> raise (Source_error "Odpowiedź źródła ma niezgodny format.")
+
+(* PSE can split a quarter across pages. Check its fuel inventory only
+   after assembling the complete response, including when reading a cache. *)
+let report_editions ~date id payload =
+  try Pse_power.editions ~date ~id payload
+  with Invalid_argument _ ->
+    raise (Source_error "Raport PSE zawiera niespójne dane.")
+
+let validate ~date id payload =
+  validate_page ~date id payload;
+  if id = "fuel" || id = "system" then (
+    if Normalize.field "nextLink" payload <> `Null then
+      raise (Source_error "Niepełny raport PSE.");
+    if Hashtbl.length (report_editions ~date id payload) = 0 then
+      raise
+        (Source_error "Źródło nie opublikowało jeszcze danych dla tego dnia."))
 
 let require_displayed_section id payload =
   if id = "flows" then begin
@@ -256,13 +276,22 @@ let request url =
       | _ -> ());
       process#close >|= fun _ -> ())
 
+(* The service percent-encodes quotes in pagination links even when the
+   initial request used literal quotes. Compare decoded filters. *)
+let same_report ~date ~id next =
+  let base = Uri.of_string (Archive.endpoint ~date id) in
+  let page = Uri.of_string next in
+  Uri.path page = Uri.path base
+  && Uri.get_query_param page "$filter" = Uri.get_query_param base "$filter"
+
 let rec paginated ~fetch ~date ~id ?(remaining = 20) url =
   fetch url >>= fun payload ->
-  validate ~date id payload;
+  validate_page ~date id payload;
   match Normalize.field "nextLink" payload with
   | `String next
     when remaining > 0
-         && String.starts_with ~prefix:"https://api.raporty.pse.pl/api/" next ->
+         && String.starts_with ~prefix:"https://api.raporty.pse.pl/api/" next
+         && ((id <> "fuel" && id <> "system") || same_report ~date ~id next) ->
       paginated ~fetch ~date ~id ~remaining:(remaining - 1) next >|= fun rest ->
       `Assoc
         [
@@ -396,7 +425,28 @@ let fetch_chart state ~fetch ~date ~status previous =
             Lwt.fail failure))
 
 let fetch_feed state ~fetch ~date ~id ~url previous =
-  if id <> "generation" then paginated ~fetch ~date ~id url
+  if id = "fuel" || id = "system" then (
+    paginated ~fetch ~date ~id url >|= fun payload ->
+    let editions = report_editions ~date id payload in
+    if Hashtbl.length editions = 0 then
+      raise
+        (Source_error "Źródło nie opublikowało jeszcze danych dla tego dnia.");
+    Option.iter
+      (fun old ->
+        Hashtbl.iter
+          (fun start published ->
+            match Hashtbl.find_opt editions start with
+            | Some fresh when Ptime.compare fresh published >= 0 -> ()
+            | Some _ ->
+                raise (Source_error "API zwróciło starszą wersję raportu PSE.")
+            | None ->
+                raise
+                  (Source_error
+                     "API nie zwróciło wszystkich zapisanych pomiarów."))
+          (report_editions ~date id old.payload))
+      previous;
+    payload)
+  else if id <> "generation" then paginated ~fetch ~date ~id url
   else
     Lwt.catch
       (fun () ->
@@ -581,6 +631,50 @@ let source_json resource =
           ])
   | other -> other
 
+(* Keep the public four-source schema. Fuel and demand have distinct
+   fetch clocks and independent failure and retry handling. *)
+let day_sources resources =
+  let find id = List.find (fun r -> r.id = id) resources in
+  List.filter_map
+    (fun r ->
+      match r.id with
+      | "system" -> None
+      | "fuel" ->
+          let system = find "system" in
+          let combined =
+            {
+              r with
+              revalidating = r.revalidating || system.revalidating;
+              error =
+                (match r.error with Some _ -> r.error | None -> system.error);
+            }
+          in
+          let fields =
+            match source_json combined with
+            | `Assoc fields -> List.remove_assoc "id" fields
+            | _ -> assert false
+          in
+          Some
+            (`Assoc
+               ([
+                  ("id", `String "generation");
+                  ( "fuelError",
+                    Option.fold ~none:`Null ~some:(fun s -> `String s) r.error
+                  );
+                  ("fuelRevalidating", `Bool r.revalidating);
+                  ("demandRevalidating", `Bool system.revalidating);
+                  ("demandCached", `Bool system.cached);
+                  ("demandEndpoint", `String system.url);
+                  ("demandFetchedAt", Normalize.json_time system.fetched_at);
+                  ( "demandError",
+                    Option.fold ~none:`Null
+                      ~some:(fun s -> `String s)
+                      system.error );
+                ]
+               @ fields))
+      | _ -> Some (source_json r))
+    resources
+
 let day_response date resources =
   let payload id =
     match List.find_opt (fun r -> r.id = id) resources with
@@ -588,9 +682,13 @@ let day_response date resources =
     | None -> `Null
   in
   let power =
-    match payload "generation" with
-    | `Null -> `Null
-    | p -> Power_chart.normalize ~date p
+    if List.exists (fun r -> r.id = "fuel") resources then
+      Pse_power.normalize ~date
+        (`Assoc [ ("fuel", payload "fuel"); ("system", payload "system") ])
+    else
+      match payload "generation" with
+      | `Null -> `Null
+      | p -> Power_chart.normalize ~date p
   in
   let points =
     Normalize.day ~date ~power ~flows:(payload "flows")
@@ -607,7 +705,7 @@ let day_response date resources =
       ("date", `String date);
       ("timezone", `String "Europe/Warsaw");
       ("generatedAt", `String (Time.iso generated_at));
-      ("sources", `List (List.map source_json resources));
+      ("sources", `List (day_sources resources));
       ("points", `List points);
     ]
 

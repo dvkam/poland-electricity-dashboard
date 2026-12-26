@@ -3,6 +3,7 @@ import {
   fuels,
   generationIntervalMinutes,
   guidanceHourInterval,
+  isPseGeneration,
   sourceIds,
 } from "./data";
 import type { Day } from "./data";
@@ -16,6 +17,7 @@ function csvCell(value: Cell): string {
 }
 
 export function dayCsv(day: Day): string {
+  const pse = day.sources.find(isPseGeneration);
   const header = [
     "start_utc",
     "end_utc",
@@ -49,6 +51,18 @@ export function dayCsv(day: Day): string {
       `${id}_revalidating`,
       `${id}_error`,
     ]),
+    ...(pse
+      ? [
+          "generation_method",
+          "fuel_revalidating",
+          "fuel_error",
+          "demand_endpoint",
+          "demand_fetched_at_utc",
+          "demand_cached",
+          "demand_revalidating",
+          "demand_error",
+        ]
+      : []),
   ];
   const resources = new Map(day.sources.map((source) => [source.id, source]));
   const provenance = [
@@ -63,6 +77,18 @@ export function dayCsv(day: Day): string {
         source?.error,
       ];
     }),
+    ...(pse
+      ? [
+          "PSE provisional fuel sum. Other includes waste where reported. Storage covers pumped hydro only. No separate battery category.",
+          pse.fuelRevalidating,
+          pse.fuelError,
+          pse.demandEndpoint,
+          pse.demandFetchedAt,
+          pse.demandCached,
+          pse.demandRevalidating,
+          pse.demandError,
+        ]
+      : []),
   ];
   const rows = day.points.map((p) => {
     const generationMinutes = generationIntervalMinutes(p);

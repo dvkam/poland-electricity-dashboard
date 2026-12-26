@@ -53,3 +53,34 @@ export function fixtureDay(date = "2026-10-25"): Day {
     ],
   };
 }
+
+export function fixturePseDay(): Day {
+  const day = fixtureDay();
+  const endpoint =
+    "https://api.raporty.pse.pl/api/his-gen-pal-sire?$filter=business_date%20eq%20%272026-10-25%27";
+  day.sources[0] = {
+    ...day.sources[0]!,
+    name: "PSE · produkcja według paliw",
+    note: "Wstępna suma według paliw.",
+    url: "https://api.raporty.pse.pl/",
+    endpoint,
+    fuelError: null,
+    fuelRevalidating: false,
+    demandEndpoint: endpoint.replace("his-gen-pal-sire", "his-wlk-cal"),
+    demandFetchedAt: "2026-10-25T11:57:00Z",
+    demandCached: true,
+    demandRevalidating: false,
+    demandError: null,
+  };
+  for (const [i, point] of day.points.entries()) {
+    point.pumpingMw = point.renewablePercent = null;
+    if (i >= 55) point.demandMw = null;
+    if (i > 55) {
+      point.generationMw = point.generationStart = point.generationEnd = null;
+      for (const key of Object.keys(point.generation) as (keyof typeof point.generation)[]) {
+        point.generation[key] = null;
+      }
+    }
+  }
+  return day;
+}

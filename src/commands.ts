@@ -32,7 +32,7 @@ export const commandSchema = z.discriminatedUnion("type", [
   command("evidence.close", {}),
   command("csv.download", {}),
   command("navigate", { to: destinations, newTab: z.optional(z.boolean()) }),
-  command("source.open", { source, link: z.enum(["provider", "endpoint"]) }),
+  command("source.open", { source, link: z.enum(["provider", "endpoint", "demand"]) }),
 ]);
 
 export type Command = z.infer<typeof commandSchema>;

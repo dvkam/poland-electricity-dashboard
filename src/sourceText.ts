@@ -1,6 +1,8 @@
 import type { Source } from "./data";
+import { isPseGeneration } from "./data";
 
 export function sourceName(source: Source) {
+  if (isPseGeneration(source)) return "PSE · generation by fuel and demand";
   return {
     generation: "Energy-Charts · Fraunhofer ISE",
     flows: "PSE · physical flows",
@@ -12,6 +14,8 @@ export function sourceName(source: Source) {
 export function sourceNote(source: Source) {
   switch (source.id) {
     case "generation": {
+      if (isPseGeneration(source))
+        return "We sum the fuel categories in PSE’s his-gen-pal-sire report. Other includes waste when reported. Storage covers pumped hydro output only. Demand comes from a separate report (his-wlk-cal) and may arrive later.";
       const chart = source.endpoint.startsWith("https://www.energy-charts.info/charts/power/");
       return (
         (chart
@@ -34,6 +38,7 @@ export function sourceError(source: Source) {
   if (!error) return null;
   const status = error.match(/HTTP \d{3}/)?.[0];
   if (status) return `The source returned ${status}.`;
+  if (error.includes("starszą wersję")) return "PSE returned an older revision of this report.";
   if (error.includes("wszystkich zapisanych"))
     return "The API returned fewer readings than the saved copy.";
   if (error.includes("zapisać lokalnej kopii"))

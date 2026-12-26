@@ -1,6 +1,7 @@
 node_modules
 dist
 data
+data-pse
 backend/_build
 backend/_opam
 .git

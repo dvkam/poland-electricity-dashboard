@@ -252,3 +252,39 @@ let () =
                  Lwt.return_unit
              | exn -> Lwt.fail exn))
        (fun () -> Lwt_io.shutdown_server server))
+
+let () =
+  with_directory (fun directory ->
+      let id = "system" in
+      let url = Archive.endpoint ~date id in
+      let edition published value =
+        `Assoc
+          [
+            ( "value",
+              `List
+                [
+                  `Assoc
+                    [
+                      ("business_date", `String date);
+                      ("dtime_utc", `String "2026-10-25 12:15:00");
+                      ("period_utc", `String "12:00 - 12:15");
+                      ("publication_ts_utc", `String published);
+                      ("demand", value);
+                    ];
+                ] );
+          ]
+      in
+      let prior = edition "2026-10-25 13:15:00.002" (`Int 101) in
+      let path = Store.cache_path ~directory ~date id in
+      Store.save path prior 1.;
+      let get payload =
+        let fetch _ = Lwt.return payload in
+        Lwt_main.run (Store.get_with ~directory ~date ~id ~url ~fetch)
+      in
+      let older = get (edition "2026-10-25 13:15:00.001" (`Int 99)) in
+      assert (older.payload = prior && Option.is_some older.error);
+      let missing = get (edition "2026-10-25 13:15:00.003" `Null) in
+      assert (missing.payload = prior && Option.is_some missing.error);
+      let corrected = edition "2026-10-25 13:15:00.003" (`Int 98) in
+      let fresh = get corrected in
+      assert (fresh.payload = corrected && fresh.error = None))

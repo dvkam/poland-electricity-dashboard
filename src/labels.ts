@@ -9,6 +9,7 @@ import {
   dateLabel,
   sourceDeliveryStatus,
   generationIntervalLabel,
+  intervalLabel,
   observationStatus,
   fallbackInterval,
 } from "./data";
@@ -103,6 +104,21 @@ const english = {
   },
   fallbackInterval: (points: readonly Point[], now: number) => fallbackInterval(points, now, "en"),
 };
-export function useLabels() {
-  return useContext(LanguageContext) === "pl" ? polish : english;
+// PSE reports quarter-hour intervals. The averaging basis is unconfirmed.
+function pseLabels(labels: typeof polish | typeof english, storage: string) {
+  return {
+    ...labels,
+    fuels: labels.fuels.map((fuel) =>
+      fuel.key === "storage" ? { ...fuel, label: storage, short: storage } : fuel,
+    ),
+    generationIntervalLabel: (point: Point) => `PSE · ${intervalLabel(point)}`,
+  };
+}
+const polishPse = pseLabels(polish, "Elektrownie szczytowo-pompowe");
+const englishPse = pseLabels(english, "Pumped storage");
+
+export function useLabels(pseGeneration = false) {
+  const pl = useContext(LanguageContext) === "pl";
+  if (pseGeneration) return pl ? polishPse : englishPse;
+  return pl ? polish : english;
 }
