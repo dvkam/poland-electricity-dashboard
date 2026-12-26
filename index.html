@@ -34,6 +34,8 @@
             signal: controller.signal,
           }),
         };
+        // A fast network failure may precede React. useDay still awaits the original promise.
+        window.__initialDayFetch.promise.catch(function () {});
       })();
     </script>
     <link rel="preconnect" href="https://fonts.googleapis.com" />

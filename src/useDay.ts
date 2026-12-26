@@ -53,9 +53,11 @@ export function useDay(date: string) {
         if (active) setResult({ key, data: parsed.data, error: null });
       } catch (caught) {
         const error =
-          caught instanceof Error && caught.name !== "AbortError"
-            ? caught.message
-            : "Oczekiwanie na dane trwało zbyt długo. Spróbuj ponownie.";
+          caught instanceof Error && caught.name === "AbortError"
+            ? "Oczekiwanie na dane trwało zbyt długo. Spróbuj ponownie."
+            : caught instanceof Error && caught.name === "Error"
+              ? caught.message
+              : "Nie udało się pobrać danych. Spróbuj ponownie za chwilę.";
         if (active) setResult((previous) => ({ key, data: previous?.data ?? null, error }));
       } finally {
         window.clearTimeout(timeout);
