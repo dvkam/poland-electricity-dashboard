@@ -13,6 +13,27 @@ let json_string ?(status = `OK) body =
 
 let json ?status body = json_string ?status (Yojson.Safe.to_string body)
 
+(* Container probes should not parse every archived snapshot. The detailed
+   source and retention check remains available on /api/health. *)
+let readiness () =
+  let directory = Grid.Store.directory in
+  let permissions = [ Unix.R_OK; Unix.X_OK ] in
+  let permissions =
+    if Grid.Store.archive_read_only () then permissions
+    else Unix.W_OK :: permissions
+  in
+  Lwt.catch
+    (fun () ->
+      Lwt_unix.stat directory >>= fun stat ->
+      if stat.st_kind <> Unix.S_DIR then Lwt.fail_with "Not a data directory"
+      else
+        Lwt_unix.access directory permissions >>= fun () ->
+        json (`Assoc [ ("status", `String "ok") ]))
+    (fun error ->
+      prerr_endline ("Readiness check failed: " ^ Printexc.to_string error);
+      json ~status:`Service_unavailable
+        (`Assoc [ ("error", `String "Data directory unavailable") ]))
+
 let callback _ request _body =
   let uri = Cohttp.Request.uri request in
   if Cohttp.Request.meth request <> `GET then
@@ -20,6 +41,7 @@ let callback _ request _body =
       (`Assoc [ ("error", `String "Only GET is supported") ])
   else
     match Uri.path uri with
+    | "/api/ready" -> readiness ()
     | "/api/health" ->
         Lwt.catch
           (fun () ->

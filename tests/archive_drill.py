@@ -6,7 +6,7 @@ import socket
 import subprocess
 import tempfile
 import time
-from urllib.error import URLError
+from urllib.error import HTTPError, URLError
 from urllib.request import urlopen
 
 from verify_source import verify
@@ -34,6 +34,28 @@ def backup(directory):
                                        ensure_ascii=False, separators=(",", ":")))
 
 
+def check_readiness(url, directory):
+    def ready():
+        with urlopen(f"{url}/api/ready", timeout=5) as response:
+            if json.load(response) != {"status": "ok"}:
+                raise ValueError("Unexpected readiness response")
+    ready()
+    # Only the temporary read-only replay directory is moved.
+    moved = directory.with_name("disconnected")
+    directory.rename(moved)
+    try:
+        try:
+            ready()
+        except HTTPError as error:
+            if error.code != 503:
+                raise
+        else:
+            raise ValueError("A disconnected archive must fail readiness")
+    finally:
+        moved.rename(directory)
+    ready()
+
+
 def replay(directory):
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
@@ -56,6 +78,7 @@ def replay(directory):
                     time.sleep(0.05)
             else:
                 raise TimeoutError("Replay server failed to start")
+            check_readiness(url, directory)
             if health["status"] != "ok" or health["sources"]["status"] != "critical":
                 raise ValueError("Stale data must alert independently of service health")
             with urlopen(f"{url}/api/v1/day?date={DATE}", timeout=5) as response:
