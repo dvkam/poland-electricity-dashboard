@@ -118,6 +118,7 @@ export function Timeline({ day, selected, view, origin, dispatch }: Props) {
       </div>
       <div className="chart-container" ref={ref}>
         <svg
+          height={height}
           viewBox={`0 0 ${width} ${height}`}
           role="img"
           aria-label={

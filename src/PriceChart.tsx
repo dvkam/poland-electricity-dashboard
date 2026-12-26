@@ -23,6 +23,7 @@ export function PriceChart({
   const { ref, width } = useChartWidth<SVGSVGElement>(810);
   const step = (width - 50) / day.points.length;
   const chosen = day.points[selected];
+  const height = 169;
   return (
     <section className="panel price-panel" aria-labelledby="price-heading">
       <div className="panel-heading">
@@ -59,7 +60,8 @@ export function PriceChart({
       <svg
         className="price-chart"
         ref={ref}
-        viewBox={`0 0 ${width} 169`}
+        height={height}
+        viewBox={`0 0 ${width} ${height}`}
         role="img"
         aria-label={t(
           "Rynkowa cena energii w zł/MWh. Wybierz kwadrans suwakiem.",

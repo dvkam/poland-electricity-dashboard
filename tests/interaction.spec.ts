@@ -169,3 +169,26 @@ test.describe("touchscreen", () => {
     await expect(today).toHaveCSS("background-color", color, { timeout: 1000 });
   });
 });
+
+test("chart space is reserved before the first resize callback", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 844 });
+  await page.addInitScript(() => {
+    window.ResizeObserver = class extends ResizeObserver {
+      override observe() {
+        /* Keep both charts at their initial viewBox. */
+      }
+    };
+  });
+  await page.goto("/");
+  await expect(page.locator("#timeline-slider")).toBeVisible();
+  for (const selector of [".chart-container svg", ".price-chart"]) {
+    const geometry = await page.locator(selector).evaluate((node) => {
+      if (!(node instanceof SVGSVGElement)) throw new Error("Missing chart");
+      return {
+        rendered: node.getBoundingClientRect().height,
+        expected: node.viewBox.baseVal.height,
+      };
+    });
+    expect(geometry.rendered).toBeCloseTo(geometry.expected, 0);
+  }
+});

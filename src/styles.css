@@ -572,7 +572,6 @@ h2 {
 }
 .chart-container svg {
   width: 100%;
-  height: auto;
   display: block;
 }
 .chart-container svg,
@@ -1581,9 +1580,6 @@ h2 {
   .chart-container {
     margin: 0 -5px;
   }
-  .chart-container svg {
-    min-height: 170px;
-  }
   .axis-label {
     font-size: 12px;
   }
@@ -1679,9 +1675,6 @@ h2 {
   }
   .price-selected small {
     font-size: 12px;
-  }
-  .price-chart {
-    min-height: 120px;
   }
   .tariff-icon {
     width: 35px;
