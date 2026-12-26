@@ -54,16 +54,19 @@ def read_day(origin):
         day = json.load(response)
     if day["date"] != DATE or len(day["points"]) != 100 or len(day["sources"]) != 4:
         raise ValueError("Wrong day or incomplete replay")
+    if {s["id"] for s in day["sources"]} != {"generation", "prices", "guidance", "flows"}:
+        raise ValueError("Missing or duplicated source")
     for source in day["sources"]:
-        if source["error"] or not source["cached"] or source["fetchedAt"] != "2026-11-02T00:00:00Z":
+        if (source["error"] or not source["cached"] or source["revalidating"]
+                or source["fetchedAt"] != "2026-11-02T00:00:00Z"):
             raise ValueError(f"Unexpected source edition: {source}")
     print(f"{verify(day, FIXTURES)} source comparisons passed through Nginx")
     return day["points"], day["sources"]
 
 
 def main():
-    compose("build")
     try:
+        compose("build")
         compose("run", "--rm", "-T", "--no-deps", "api", "sh", "-ec",
                 f"mkdir /tmp/backup && tar -xf - -C /tmp/backup && "
                 f"/app/archive-tool restore /tmp/backup /data {DATE}", input=backup())
