@@ -173,3 +173,26 @@ test("a failed preload is handled before React starts and can be retried", async
   await page.getByRole("button", { name: "Spróbuj ponownie" }).click();
   await expect(page.locator(".stats-grid")).toBeVisible();
 });
+
+test("failed poll after a pending refresh shows the actual retry interval", async ({ page }) => {
+  const day = fixtureDay();
+  Object.assign(day.sources[0]!, { cached: true, revalidating: true });
+  let calls = 0;
+  let offline = false;
+  await page.route("**/api/v1/day?*", (route) => {
+    calls++;
+    return offline ? route.fulfill({ status: 503 }) : route.fulfill({ json: day });
+  });
+  await page.goto("/");
+  const refresh = page.locator('[data-command="day.refresh"]');
+  await expect(refresh).toContainText("5 s");
+  offline = true;
+  await page.clock.fastForward(5_100);
+  await expect(page.getByRole("alert")).toBeVisible();
+  await expect(refresh).toContainText("5 min");
+  const failed = calls;
+  await page.clock.fastForward(10_000);
+  expect(calls).toBe(failed);
+  await page.clock.fastForward(290_100);
+  await expect.poll(() => calls).toBeGreaterThan(failed);
+});

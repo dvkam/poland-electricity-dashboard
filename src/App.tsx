@@ -545,7 +545,7 @@ export function App() {
             {data && (
               <span>
                 Automatycznie co{" "}
-                {data.sources.some((source) => source.revalidating) ? "5 s" : "5 min"}
+                {!error && data.sources.some((source) => source.revalidating) ? "5 s" : "5 min"}
               </span>
             )}
           </button>
