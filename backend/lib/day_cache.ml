@@ -1,6 +1,9 @@
-(* Only complete, validated disk hits may bypass source loading. Revalidation,
-   errors and freshly downloaded data keep their own delivery metadata. *)
-type stamp = { inode : int; size : int; modified : float }
+(* A partial day is stable only while its absent sources are still in
+   exactly the same retry window. A newly installed snapshot wins at once. *)
+type stamp =
+  | Present of { inode : int; size : int; modified : float }
+  | Missing of float * string
+
 type representation = { body : string; etag : string }
 type entry = { stamps : stamp list; expires : float; day : representation }
 type t = { capacity : int; mutable entries : (string * entry) list }
@@ -23,23 +26,27 @@ let matches day headers =
 
 let create ~capacity = { capacity; entries = [] }
 
-let stamps paths =
-  try
-    Some
-      (List.map
-         (fun path ->
-           let s = Unix.stat path in
-           { inode = s.st_ino; size = s.st_size; modified = s.st_mtime })
-         paths)
-  with Unix.Unix_error _ -> None
+let stamps ~retry paths =
+  let stamp path =
+    match (Unix.stat path, retry path) with
+    | stat, None ->
+        Present
+          { inode = stat.st_ino; size = stat.st_size; modified = stat.st_mtime }
+    | _, Some _ -> raise Exit
+    | exception Unix.Unix_error (Unix.ENOENT, _, _) -> (
+        match retry path with
+        | Some (until, reason) -> Missing (until, reason)
+        | None -> raise Exit)
+  in
+  try Some (List.map stamp paths) with Exit | Unix.Unix_error _ -> None
 
 let remember cache key entry =
   cache.entries <-
     List.take cache.capacity
       ((key, entry) :: List.remove_assoc key cache.entries)
 
-let load cache ~date ~paths ~now ~assemble =
-  let before = stamps paths in
+let load ?(retry = fun _ -> None) cache ~date ~paths ~now ~assemble =
+  let before = stamps ~retry paths in
   match (List.assoc_opt date cache.entries, before) with
   | Some entry, Some stamps when entry.expires > now () && stamps = entry.stamps
     ->
@@ -53,7 +60,7 @@ let load cache ~date ~paths ~now ~assemble =
           (* Another request may publish a revision while this one waits for a feed. *)
           (match (before, expires) with
           | Some stamps_before, Some expires
-            when expires > now () && stamps paths = before ->
+            when expires > now () && stamps ~retry paths = before ->
               remember cache date { stamps = stamps_before; expires; day }
           | _ -> ());
           day)

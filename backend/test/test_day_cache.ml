@@ -88,3 +88,93 @@ let () =
   assert (deadline [ source; { source with error = Some "unavailable" } ] = None);
   assert (deadline [ { source with cached = false } ] = None);
   assert (deadline [ { source with fetched_at = None } ] = None)
+
+let () =
+  let date = "2026-10-25" in
+  let now = Option.get (Time.parse_utc "2026-10-25T12:00:00Z") in
+  let price =
+    Store.
+      {
+        payload = `Null;
+        fetched_at = Some (now -. 290.);
+        cached = true;
+        revalidating = false;
+        error = None;
+        url = "source";
+        id = "prices";
+      }
+  in
+  let missing =
+    {
+      price with
+      id = "generation";
+      error = Some "HTTP 503";
+      cached = false;
+      fetched_at = None;
+    }
+  in
+  let path = Store.cache_path ~directory:Store.directory ~date missing.id in
+  let expires seconds reason resources =
+    let retry key =
+      if key = path then Some (now +. seconds, reason) else None
+    in
+    Store.stable_until ~retry ~date ~now resources
+  in
+  let deadline seconds = expires seconds "HTTP 503" [ price; missing ] in
+  assert (deadline 30. = Some (now +. 10.));
+  assert (deadline 5. = Some (now +. 5.));
+  assert (deadline 0. = None);
+  assert (expires 5. "HTTP 429" [ price; missing ] = None);
+  assert (expires 5. "HTTP 503" [ missing ] = None);
+  assert (
+    expires 5. "HTTP 503" [ price; { missing with id = "guidance" } ] = None);
+  assert (
+    expires 5. "HTTP 503" [ price; { missing with revalidating = true } ] = None);
+  assert (
+    expires 5. "HTTP 503"
+      [ price; { missing with cached = true; fetched_at = Some now } ]
+    = None)
+
+let () =
+  let path = Filename.temp_file "partial-day" ".json" in
+  let missing = path ^ ".absent" in
+  Fun.protect
+    ~finally:(fun () ->
+      Sys.remove path;
+      if Sys.file_exists missing then Sys.remove missing)
+    (fun () ->
+      let cache = Day_cache.create ~capacity:1 in
+      let failure = ref (Some (5., "HTTP 503")) in
+      let retry key = if key = missing then !failure else None in
+      let clock = ref 0. and calls = ref 0 in
+      let load () =
+        let result =
+          Lwt_main.run
+            (Day_cache.load ~retry cache ~date:"A" ~paths:[ path; missing ]
+               ~now:(fun () -> !clock)
+               ~assemble:(fun () ->
+                 incr calls;
+                 Lwt.return (string_of_int !calls, Some 5.)))
+        in
+        result.body
+      in
+      assert (load () = "1" && load () = "1");
+      failure := Some (5., "HTTP 429");
+      assert (load () = "2");
+      failure := Some (4., "HTTP 429");
+      assert (load () = "3");
+      failure := None;
+      assert (load () = "4" && load () = "5");
+      failure := Some (5., "HTTP 503");
+      assert (load () = "6" && load () = "6");
+      Out_channel.with_open_bin path (fun c -> output_string c "revised");
+      assert (load () = "7");
+      clock := 5.;
+      assert (load () = "8");
+      clock := 0.;
+      assert (load () = "9" && load () = "9");
+      (* Recovery before the deadline must bypass even a still-recorded failure. *)
+      Out_channel.with_open_bin missing (fun c -> output_string c "recovered");
+      assert (load () = "10" && load () = "11");
+      failure := None;
+      assert (load () = "12" && load () = "12"))
