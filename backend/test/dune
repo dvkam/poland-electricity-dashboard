@@ -22,3 +22,8 @@
  (name test_archive)
  (modules test_archive)
  (libraries grid lwt.unix unix yojson))
+
+(test
+ (name test_chart)
+ (modules test_chart)
+ (libraries grid lwt.unix unix yojson))
