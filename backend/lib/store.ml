@@ -250,12 +250,9 @@ let rec paginated ~fetch ~date ~id ?(remaining = 20) url =
   | _ -> Lwt.fail_with "Niepełna odpowiedź źródła"
 
 let read path =
-  try
-    let envelope = Yojson.Safe.from_file path in
-    match Normalize.number (Normalize.field "fetchedAt" envelope) with
-    | Some fetched -> Some (Normalize.field "payload" envelope, fetched)
-    | None -> None
-  with _ -> None
+  Option.map
+    (fun (payload, fetched_at, _, _, _) -> (payload, fetched_at))
+    (Archive.read_file path)
 
 let save ?(endpoint = "") path payload fetched =
   let source =
