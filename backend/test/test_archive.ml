@@ -380,7 +380,7 @@ let () =
         Archive.feeds;
       let target = Filename.concat backup "restore-target" in
       let report =
-        Archive.restore_day ~source_directory:backup ~target_directory:target
+        Store.restore_day ~source_directory:backup ~target_directory:target
           ~date
       in
       check "restore verifies every feed"
@@ -414,7 +414,7 @@ let () =
         | Some value -> value
         | None -> assert false
       in
-      let report = Archive.monitor_json ~directory ~now:(finish +. 600.) () in
+      let report = Store.archive_report ~directory ~now:(finish +. 600.) () in
       let price =
         Normalize.list (Normalize.field "feeds" report)
         |> List.find (fun feed -> Normalize.field "id" feed = `String "prices")
@@ -430,7 +430,7 @@ let () =
            (Normalize.field "observedPublicationDelayMinutes" price)
         = `Int 1);
       let warning_report =
-        Archive.monitor_json ~directory ~now:(finish +. 90_000.) ()
+        Store.archive_report ~directory ~now:(finish +. 90_000.) ()
       in
       let warning_price =
         Normalize.list (Normalize.field "feeds" warning_report)
@@ -448,7 +448,7 @@ let () =
 
 let () =
   with_directory (fun directory ->
-      let report = Archive.monitor_json ~directory ~now:1_800_000_000. () in
+      let report = Store.archive_report ~directory ~now:1_800_000_000. () in
       check "missing archive coverage is critical"
         (Normalize.field "status" report = `String "critical"
         && Normalize.list (Normalize.field "alerts" report) <> []
@@ -468,7 +468,7 @@ let () =
           (1_800_000_000. +. Float.of_int index)
       done;
       let finish = Option.get (Time.parse_utc "2026-10-25T19:15:00Z") in
-      let report = Archive.monitor_json ~directory ~now:(finish +. 600.) () in
+      let report = Store.archive_report ~directory ~now:(finish +. 600.) () in
       let price =
         Normalize.list (Normalize.field "feeds" report)
         |> List.find (fun feed -> Normalize.field "id" feed = `String "prices")
@@ -490,7 +490,7 @@ let () =
       Store.save path (generation_payload date) (finish +. 600.);
       Store.save path (generation_payload date) (finish +. 3000.);
       ignore (Archive.compact ~directory);
-      let report = Archive.monitor_json ~directory ~now:(finish +. 3060.) () in
+      let report = Store.archive_report ~directory ~now:(finish +. 3060.) () in
       let generation =
         Normalize.list (Normalize.field "feeds" report)
         |> List.find (fun feed ->
@@ -623,7 +623,7 @@ let () =
         Archive.feeds;
       let target = Filename.concat backup "restored" in
       ignore
-        (Archive.restore_day ~source_directory:backup ~target_directory:target
+        (Store.restore_day ~source_directory:backup ~target_directory:target
            ~date);
       List.iter
         (fun feed ->
@@ -655,7 +655,7 @@ let () =
       |> List.iter corrupt;
       let target = Filename.concat backup "restored" in
       ignore
-        (Archive.restore_day ~source_directory:backup ~target_directory:target
+        (Store.restore_day ~source_directory:backup ~target_directory:target
            ~date);
       check
         "corrupt active and newest archived envelopes fall back to the last \
@@ -665,7 +665,52 @@ let () =
       check "restore refuses to overwrite a populated directory"
         (try
            ignore
-             (Archive.restore_day ~source_directory:backup
+             (Store.restore_day ~source_directory:backup
                 ~target_directory:target ~date);
            false
          with Invalid_argument _ -> true))
+
+let () =
+  with_directory (fun backup ->
+      let date = "2026-10-25" in
+      List.iter
+        (fun feed ->
+          Store.save (cache_path backup feed date) (valid_payload feed date) 10.)
+        Archive.feeds;
+      (* The digest is valid, but the payload belongs to a different day. *)
+      let row = price_row (`Int 40) "2027-10-25 19:20:00" in
+      let wrong_day =
+        match row with
+        | `Assoc fields ->
+            `Assoc
+              (("dtime_utc", `String "2027-10-25 19:15")
+              :: List.remove_assoc "dtime_utc" fields)
+        | _ -> assert false
+      in
+      Store.save
+        (cache_path backup "prices" date)
+        (`Assoc [ ("value", `List [ wrong_day ]) ])
+        20.;
+      let report =
+        Store.archive_report ~directory:backup ~now:1_800_000_000. ()
+      in
+      let prices =
+        Normalize.list (Normalize.field "feeds" report)
+        |> List.find (fun feed -> Normalize.field "id" feed = `String "prices")
+      in
+      check
+        "invalid active rows cannot signal freshness or supply delay evidence"
+        (Normalize.field "latestCompleteInterval" prices = `Null
+        && Normalize.field "lastSuccessfulFetch" prices = `String (Time.iso 10.)
+        && Normalize.field "editionCount"
+             (Normalize.field "observedPublicationDelayMinutes" prices)
+           = `Int 1
+        && Normalize.field "snapshotCount" (Normalize.field "disk" prices)
+           = `Int 2);
+      let target = Filename.concat backup "restored" in
+      ignore
+        (Store.restore_day ~source_directory:backup ~target_directory:target
+           ~date);
+      check "restore falls back to the newest edition accepted by the service"
+        (Store.read (cache_path target "prices" date)
+        = Some (price_payload 10., 10.)))

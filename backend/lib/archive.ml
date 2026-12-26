@@ -1,10 +1,10 @@
 type identity = { feed : string; date : string; active : bool }
 
-type snapshot = {
+type 'a snapshot = {
   path : string;
   identity : identity;
   fetched_at : float;
-  payload : Yojson.Safe.t;
+  payload : 'a;
   bytes : int;
   digest : string;
   source : Yojson.Safe.t;
@@ -183,21 +183,32 @@ let read_file path =
   with Sys_error _ | Unix.Unix_error _ | Yojson.Json_error _ | Failure _ ->
     None
 
+let snapshot_for_path identity path =
+  Option.map
+    (fun (payload, fetched_at, digest, source, bytes) ->
+      { path; identity; fetched_at; payload; bytes; digest; source })
+    (read_file path)
+
 let read_snapshot path =
   Option.bind (identity_of_path path) (fun identity ->
-      Option.map
-        (fun (payload, fetched_at, digest, source, bytes) ->
-          { path; identity; fetched_at; payload; bytes; digest; source })
-        (read_file path))
+      snapshot_for_path identity path)
 
-let scan ?date directory =
-  Sys.readdir directory |> Array.to_list
-  |> List.filter_map (fun name ->
+(* Inspect a single file at a time. Production consumers keep only the
+   metadata needed by their operation, not a directory of parsed JSON. *)
+let fold_snapshots ?date visit initial directory =
+  Array.fold_left
+    (fun acc name ->
       match identity_of_filename name with
       | Some identity
-        when Option.fold ~none:true ~some:(( = ) identity.date) date ->
-          read_snapshot (Filename.concat directory name)
-      | _ -> None)
+        when Option.fold ~none:true ~some:(( = ) identity.date) date -> (
+          match snapshot_for_path identity (Filename.concat directory name) with
+          | Some snapshot -> visit acc snapshot
+          | None -> acc)
+      | _ -> acc)
+    initial (Sys.readdir directory)
+
+let scan directory =
+  fold_snapshots (fun snapshots snapshot -> snapshot :: snapshots) [] directory
 
 let snapshots_for feed snapshots =
   List.filter (fun snapshot -> snapshot.identity.feed = feed) snapshots
@@ -224,15 +235,6 @@ let digest_groups snapshots =
       Hashtbl.replace groups key (snapshot :: existing))
     snapshots;
   Hashtbl.fold (fun _ group acc -> group :: acc) groups []
-
-let oldest snapshots =
-  match snapshots with
-  | [] -> invalid_arg "oldest: empty snapshot list"
-  | first :: rest ->
-      List.fold_left
-        (fun best snapshot ->
-          if snapshot.fetched_at <= best.fetched_at then snapshot else best)
-        first rest
 
 let newest snapshots =
   match snapshots with
@@ -482,19 +484,15 @@ let intervals feed date payload =
   if feed = "generation" then generation_intervals date payload
   else pse_intervals feed payload
 
-let latest_complete_interval feed snapshots =
-  snapshots
-  |> List.filter (fun snapshot -> snapshot.identity.active)
-  |> List.concat_map (fun snapshot ->
-      List.map
-        (fun (start, finish) -> (snapshot.identity.date, start, finish))
-        (intervals feed snapshot.identity.date snapshot.payload))
+let latest_complete_interval snapshot previous =
+  let { feed; date; _ } = snapshot.identity in
+  intervals feed date snapshot.payload
   |> List.fold_left
-       (fun best ((_, _, finish) as interval) ->
+       (fun best (start, finish) ->
          match best with
          | Some (_, _, current) when current >= finish -> best
-         | _ -> Some interval)
-       None
+         | _ -> Some (date, start, finish))
+       previous
 
 let interval_json = function
   | None -> `Null
@@ -630,37 +628,74 @@ let source_history retrievals =
     in
     [ ("sourceHistory", `List history) ]
 
-let monitor_json ~directory ~now ?(retries = []) () =
-  let snapshots = scan directory in
+let monitor_json ~is_valid ~directory ~now ?(retries = []) () =
   let indexed_entries = existing_indexed_entries directory in
-  let edition_fetched_at feed snapshot =
-    let key = (feed, snapshot.identity.date, snapshot.digest) in
-    match Hashtbl.find_opt indexed_entries key with
-    | None -> snapshot.fetched_at
-    | Some (_, times) ->
-        let first_indexed =
-          List.fold_left
-            (fun earliest (time, _) ->
-              match Time.parse_utc time with
-              | Some value when value < earliest -> value
-              | _ -> earliest)
-            snapshot.fetched_at times
+  let latest = Hashtbl.create 4 in
+  let delays = Hashtbl.create 128 in
+  let observe_valid snapshot =
+    let { feed; date; active } = snapshot.identity in
+    if active then begin
+      let previous = Hashtbl.find_opt latest feed in
+      Option.iter
+        (Hashtbl.replace latest feed)
+        (latest_complete_interval snapshot previous)
+    end;
+    (* PSE provides publication times. Only generation delay can change
+       when the same edition is seen with an earlier retrieval timestamp. *)
+    let key = (feed, date, snapshot.digest) in
+    match Hashtbl.find_opt delays key with
+    | Some (first, _) when feed <> "generation" || first <= snapshot.fetched_at
+      ->
+        ()
+    | _ ->
+        let fetched_at =
+          match Hashtbl.find_opt indexed_entries key with
+          | Some (_, entries) when feed = "generation" ->
+              List.fold_left
+                (fun first (time, _) ->
+                  match Time.parse_utc time with
+                  | Some value -> min first value
+                  | None -> first)
+                snapshot.fetched_at entries
+          | _ -> snapshot.fetched_at
         in
-        first_indexed
+        let sample =
+          publication_delay_samples feed ~date ~fetched_at snapshot.payload
+          |> percentile 0.95
+        in
+        Hashtbl.replace delays key (fetched_at, sample)
   in
+  (* Keep readable but unusable files in disk totals only. Validation is
+     identical for every copy of a given feed, date and digest. *)
+  let validity = Hashtbl.create 128 in
+  let observe summaries snapshot =
+    let { feed; date; _ } = snapshot.identity in
+    let key = (feed, date, snapshot.digest) in
+    let valid =
+      match Hashtbl.find_opt validity key with
+      | Some valid -> valid
+      | None ->
+          let valid = is_valid ~date feed snapshot.payload in
+          Hashtbl.add validity key valid;
+          valid
+    in
+    if valid then observe_valid snapshot;
+    { snapshot with payload = valid; source = `Null } :: summaries
+  in
+  let snapshots = fold_snapshots observe [] directory in
   let feed_json feed =
     let feed_snapshots = snapshots_for feed snapshots in
     let archive, active, disk = disk_stats feed_snapshots in
     let samples =
-      feed_snapshots |> digest_groups |> List.map oldest
-      |> List.filter_map (fun snapshot ->
-          percentile 0.95
-            (publication_delay_samples feed ~date:snapshot.identity.date
-               ~fetched_at:(edition_fetched_at feed snapshot)
-               snapshot.payload))
+      Hashtbl.fold
+        (fun (id, _, _) (_, sample) acc ->
+          match sample with
+          | Some value when id = feed -> value :: acc
+          | _ -> acc)
+        delays []
     in
     let warning, critical = freshness_thresholds feed samples in
-    let latest_interval = latest_complete_interval feed feed_snapshots in
+    let latest_interval = Hashtbl.find_opt latest feed in
     let age_minutes =
       match latest_interval with
       | Some (_, _, finish) -> Some ((now -. finish) /. 60.)
@@ -704,7 +739,10 @@ let monitor_json ~directory ~now ?(retries = []) () =
           ("url", `String home);
           ("note", `String note);
           ( "lastSuccessfulFetch",
-            json_time_option (latest_fetched feed_snapshots) );
+            json_time_option
+              (latest_fetched
+                 (List.filter (fun snapshot -> snapshot.payload) feed_snapshots))
+          );
           ("latestCompleteInterval", interval_json latest_interval);
           ( "freshness",
             `Assoc
@@ -828,7 +866,7 @@ let copy_file source target =
 let cache_filename feed date =
   (if feed = "generation" then "generation-v2" else feed) ^ "-" ^ date ^ ".json"
 
-let restore_day ~source_directory ~target_directory ~date =
+let restore_day ~is_valid ~source_directory ~target_directory ~date =
   if Time.date_parts date = None then invalid_arg "Invalid restore date";
   if Sys.file_exists target_directory then
     if
@@ -837,34 +875,25 @@ let restore_day ~source_directory ~target_directory ~date =
     then invalid_arg "Restore target must be an empty directory"
     else ()
   else Unix.mkdir target_directory 0o750;
-  let snapshots = scan ~date source_directory in
+  let select selected snapshot =
+    let { feed; active; _ } = snapshot.identity in
+    match List.assoc_opt feed selected with
+    | Some current
+      when (current.identity.active && not active)
+           || current.identity.active = active
+              && current.fetched_at >= snapshot.fetched_at ->
+        selected
+    | _ when is_valid ~date feed snapshot.payload ->
+        (feed, snapshot) :: List.remove_assoc feed selected
+    | _ -> selected
+  in
+  let candidates = fold_snapshots ~date select [] source_directory in
   let selected =
     List.map
       (fun feed ->
-        let candidates =
-          snapshots
-          |> List.filter (fun snapshot ->
-              snapshot.identity.feed = feed && snapshot.identity.date = date)
-        in
-        let active, archive =
-          List.partition (fun snapshot -> snapshot.identity.active) candidates
-        in
-        let choose values =
-          match values with
-          | [] -> None
-          | first :: rest ->
-              Some
-                (List.fold_left
-                   (fun best snapshot ->
-                     if snapshot.fetched_at >= best.fetched_at then snapshot
-                     else best)
-                   first rest)
-        in
-        match (choose active, choose archive) with
-        | Some snapshot, _ -> (feed, snapshot)
-        | None, Some snapshot -> (feed, snapshot)
-        | None, None ->
-            failwith ("No archived snapshot for " ^ feed ^ " on " ^ date))
+        match List.assoc_opt feed candidates with
+        | Some snapshot -> (feed, snapshot)
+        | None -> failwith ("No archived snapshot for " ^ feed ^ " on " ^ date))
       feeds
   in
   let reports =
@@ -922,17 +951,18 @@ let restore_day ~source_directory ~target_directory ~date =
     ]
 
 let compact ~directory =
-  let snapshots = archived (scan directory) in
   let indexed_entries = existing_indexed_entries directory in
   let groups = Hashtbl.create 128 in
-  List.iter
-    (fun snapshot ->
-      let key =
-        (snapshot.identity.feed, snapshot.identity.date, snapshot.digest)
-      in
-      let existing = Option.value ~default:[] (Hashtbl.find_opt groups key) in
-      Hashtbl.replace groups key (snapshot :: existing))
-    snapshots;
+  fold_snapshots
+    (fun () snapshot ->
+      if not snapshot.identity.active then begin
+        let key =
+          (snapshot.identity.feed, snapshot.identity.date, snapshot.digest)
+        in
+        let existing = Option.value ~default:[] (Hashtbl.find_opt groups key) in
+        Hashtbl.replace groups key ({ snapshot with payload = () } :: existing)
+      end)
+    () directory;
   let merged_keys = Hashtbl.create 128 in
   let entries = ref [] in
   let reclaimed = ref 0 in
