@@ -485,8 +485,16 @@ export function App() {
                 defaultValue={date}
                 data-command="date.set"
                 onKeyDown={(event) => {
-                  typingDate.current = /^[0-9]$/.test(event.key);
-                  if (event.key === "Enter") commitDate(event.currentTarget);
+                  const { key, altKey } = event;
+                  if (key === "Enter") {
+                    typingDate.current = false;
+                    commitDate(event.currentTarget);
+                  } else if (key === " " || key === "F4" || (altKey && key === "ArrowDown")) {
+                    // A selection from the native calendar commits immediately.
+                    typingDate.current = false;
+                  } else if (/^[0-9]$/.test(key) || key === "ArrowUp" || key === "ArrowDown") {
+                    typingDate.current = true;
+                  }
                 }}
                 onPointerDown={() => {
                   typingDate.current = false;

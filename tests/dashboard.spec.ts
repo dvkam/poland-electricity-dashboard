@@ -85,6 +85,28 @@ test("native date field accepts a typed year and restores an unfinished edit on 
   await expect(date).toHaveValue("2026-10-25");
 });
 
+test("mixed digit and arrow date edits commit once on Enter", async ({ page, browserName }) => {
+  test.skip(browserName !== "chromium", "Segment order and keyboard editing are browser-specific");
+  await page.goto("/");
+  const initial = page.url();
+  const date = page.getByLabel("Dzień danych");
+  await date.focus();
+  await page.keyboard.type("09");
+  await date.press("ArrowDown");
+  await expect(date).toHaveValue("2026-09-24");
+  await date.press("ArrowRight");
+  await page.keyboard.type("2025");
+  await expect(date).toHaveValue("2025-09-24");
+  await expect(page).toHaveURL(initial);
+  await expect(page.locator(".snapshot-date")).toHaveText("25 października 2026");
+  await date.press("Enter");
+  await expect(page).toHaveURL(/date=2025-09-24/);
+  await expect(page.locator(".snapshot-date")).toHaveText("24 września 2025");
+  await page.goBack();
+  await expect(page).toHaveURL(initial);
+  await expect(date).toHaveValue("2026-10-25");
+});
+
 test("a malformed quarter grid is rejected before rendering", async ({ page }) => {
   await page.route("**/api/v1/day?*", (route) => {
     const day = fixtureDay();

@@ -109,6 +109,31 @@ test("source navigation keeps focus below the header and resets general content"
   }
 });
 
+test("paging from Close scrolls methodology without moving the underlying page", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  const opener = page.getByRole("button", { name: "Dane i metodologia" });
+  await opener.press("Enter");
+  const close = page.getByRole("button", { name: "Zamknij panel źródeł" });
+  await expect(close).toBeFocused();
+  const initialY = await page.evaluate(() => window.scrollY);
+  const body = page.locator(".dialog-content");
+  await page.keyboard.press("PageDown");
+  expect(await body.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
+  await expect(close).toBeFocused();
+  await expect(close).toBeInViewport();
+  await page.keyboard.press("PageUp");
+  expect(await body.evaluate((element) => element.scrollTop)).toBe(0);
+  await page.keyboard.press("End");
+  await expect(body.locator(".methodology p").last()).toBeInViewport();
+  await page.keyboard.press("Home");
+  await expect(body.locator(".dialog-intro")).toBeInViewport();
+  expect(await page.evaluate(() => window.scrollY)).toBe(initialY);
+  await page.keyboard.press("Space");
+  await expect(opener).toBeFocused();
+});
+
 test("keyboard and reduced-motion users can open and close immediately", async ({ page }) => {
   const disclosure = page.locator(".summary-coverage");
   await disclosure.locator("summary").focus();

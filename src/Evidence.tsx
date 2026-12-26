@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef } from "react";
+import type { KeyboardEvent } from "react";
 import { reveal } from "./triggerMotion";
 import { CommandLink } from "./CommandLink";
 import type { Dispatch, EvidenceRequest } from "./commands";
@@ -19,6 +20,35 @@ export function Evidence({ request, day, point, dispatch, restoreFocus }: Eviden
   const content = useRef<HTMLDivElement>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
   const focus = request?.mode === "source" ? request.source : null;
+  // Close sits outside the scrolling content. Keep its default Space/Enter activation.
+  function scrollFromClose(event: KeyboardEvent<HTMLButtonElement>) {
+    const body = content.current;
+    if (!body || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    const page = body.clientHeight * 0.9;
+    switch (event.key) {
+      case "PageDown":
+        body.scrollTop += page;
+        break;
+      case "PageUp":
+        body.scrollTop -= page;
+        break;
+      case "ArrowDown":
+        body.scrollTop += 40;
+        break;
+      case "ArrowUp":
+        body.scrollTop -= 40;
+        break;
+      case "Home":
+        body.scrollTop = 0;
+        break;
+      case "End":
+        body.scrollTop = body.scrollHeight;
+        break;
+      default:
+        return;
+    }
+    event.preventDefault();
+  }
   useLayoutEffect(() => {
     const element = dialog.current;
     if (request && element) {
@@ -51,6 +81,7 @@ export function Evidence({ request, day, point, dispatch, restoreFocus }: Eviden
         </div>
         <button
           ref={closeButton}
+          onKeyDown={scrollFromClose}
           type="button"
           className="icon-button"
           data-command="evidence.close"
