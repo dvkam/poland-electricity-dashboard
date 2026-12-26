@@ -103,7 +103,9 @@ for (const outcome of ["fresh", "failed"] as const) {
       "/?" + new URLSearchParams({ date: pending.date, start: pending.points[13]!.start });
     await page.goto(outcome === "fresh" ? linkedReading : "/");
     await expect(page.locator(".stats-grid")).toBeVisible();
-    await expect(page.getByRole("status").filter({ hasText: "zgłasza problem" })).toHaveCount(0);
+    await expect(
+      page.getByRole("status").filter({ hasText: "Błąd pobierania lub zapisu danych" }),
+    ).toHaveCount(0);
     const slider = page.getByRole("slider", { name: "Wybierz kwadrans", exact: true });
     if (outcome === "failed") await slider.fill("13");
     await expect(slider).toHaveValue("13");
@@ -114,7 +116,9 @@ for (const outcome of ["fresh", "failed"] as const) {
     expect(followups).toBe(1);
     release.resolve();
     if (outcome === "failed") {
-      await expect(page.getByRole("status").filter({ hasText: "zgłasza problem" })).toBeVisible();
+      await expect(
+        page.getByRole("status").filter({ hasText: "Błąd pobierania lub zapisu danych" }),
+      ).toBeVisible();
     } else {
       await expect(page.locator(".stats-grid")).toContainText("87");
     }

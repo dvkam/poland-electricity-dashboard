@@ -40,7 +40,7 @@ test("shared selection, tariffs, source dialog and CSV work on a 25-hour day", a
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
   await page.goto("/");
-  await expect(page.getByRole("heading", { name: "Skąd bierze się nasz prąd?" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Produkcja i zapotrzebowanie" })).toBeVisible();
   await expect(page.getByRole("slider", { name: "Wybierz kwadrans" })).toBeVisible();
   const slider = page.getByRole("slider", { name: "Wybierz kwadrans" });
   await slider.fill("52");
@@ -48,13 +48,15 @@ test("shared selection, tariffs, source dialog and CSV work on a 25-hour day", a
   await expect(page.locator(".interval-label")).toHaveText(
     "Średnia 15-minutowa · 12:00–12:15 (UTC+1)",
   );
-  await page.getByRole("button", { name: "Stała · G11", exact: true }).click();
-  await expect(page.locator(".tariff-explanation")).toContainText("zwykle nie obniża kosztu");
+  await page.getByRole("button", { name: "G11 · jedna strefa", exact: true }).click();
+  await expect(page.locator(".tariff-explanation")).toContainText(
+    "pranie w południe kosztuje tyle samo co wieczorem",
+  );
   await page.getByRole("button", { name: "Dynamiczna", exact: true }).click();
   await expect(page.locator(".tariff-explanation")).toContainText("innego indeksu niż RCE");
   await page.getByRole("button", { name: "Dane i metodologia", exact: false }).click();
   await expect(page.getByRole("dialog")).toBeVisible();
-  await expect(page.getByRole("dialog")).toContainText("Ostatnie skuteczne pobranie");
+  await expect(page.getByRole("dialog")).toContainText("Ostatnie udane pobranie");
   await page.keyboard.press("Escape");
   await expect(page.getByRole("dialog")).not.toBeVisible();
   const downloadEvent = page.waitForEvent("download");
@@ -66,7 +68,7 @@ test("shared selection, tariffs, source dialog and CSV work on a 25-hour day", a
 test("mobile layout does not overflow and source panel stays usable", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/");
-  await expect(page.getByRole("heading", { name: "Skąd bierze się nasz prąd?" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Produkcja i zapotrzebowanie" })).toBeVisible();
   expect(
     await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
   ).toBeTruthy();
@@ -84,7 +86,7 @@ test("API failure has an honest retry state", async ({ page }) => {
     }),
   );
   await page.goto("/");
-  await expect(page.getByRole("alert")).toContainText("Nie udało się odświeżyć");
+  await expect(page.getByRole("alert")).toContainText("Nie udało się pobrać danych.");
   await expect(page.getByRole("button", { name: "Spróbuj ponownie" })).toBeVisible();
   await expect(page.locator(".stats-grid")).toHaveCount(0);
 });
@@ -203,7 +205,7 @@ test("failed date changes never relabel the previous day's measurements", async 
   });
   await page.getByLabel("Dzień danych").fill("2026-09-14");
   await expect(
-    page.getByRole("heading", { name: "Łączymy dane polskiej energetyki" }),
+    page.getByRole("heading", { name: "Pobieranie danych za 14 września 2026" }),
   ).toBeVisible();
   await expect(summary).toHaveCount(0);
   release.resolve();
@@ -363,7 +365,7 @@ for (const width of [320, 390]) {
       await page.goto("/");
       const price = page.locator(".price-chart");
       const timeline = page.locator(".chart-container svg");
-      const priceSlider = page.getByRole("slider", { name: "Kwadrans ceny RCE" });
+      const priceSlider = page.getByRole("slider", { name: "Kwadrans na wykresie RCE" });
       const timelineSlider = page.getByRole("slider", { name: "Wybierz kwadrans", exact: true });
       await expect(priceSlider).toHaveAttribute("max", "99");
       await expect(price).toHaveCSS("touch-action", "manipulation");
@@ -398,7 +400,7 @@ test("desktop hover does not commit; click and both keyboards share selection", 
   await page.goto("/");
   const price = page.locator(".price-chart");
   const timeline = page.locator(".chart-container svg");
-  const priceSlider = page.getByRole("slider", { name: "Kwadrans ceny RCE" });
+  const priceSlider = page.getByRole("slider", { name: "Kwadrans na wykresie RCE" });
   const timelineSlider = page.getByRole("slider", { name: "Wybierz kwadrans", exact: true });
   await expect(timelineSlider).toHaveValue("55");
   await expectChartTicksInside(timeline, "GW");
@@ -414,7 +416,7 @@ test("desktop hover does not commit; click and both keyboards share selection", 
   await timelineSlider.press("ArrowRight");
   await expect(priceSlider).toHaveValue("11");
   await page.getByRole("button", { name: "Zapotrzebowanie", exact: true }).click();
-  await expect(page.locator(".chart-legend")).toHaveText("Popyt");
+  await expect(page.locator(".chart-legend")).toHaveText("Zapotrzebowanie");
   await expect(page.locator(".chart-legend .solid")).toBeVisible();
   await expect(timeline.locator("path[stroke-dasharray]")).toHaveCount(0);
 });
@@ -446,7 +448,7 @@ for (const feed of ["price", "flow", "empty", "forecast"] as const) {
     const start = { price: "22", flow: "25", empty: "0", forecast: "56" }[feed];
     await expect(slider).toHaveValue(start);
     await expect(page.locator(".status-strip")).toContainText(
-      "Brak zakończonych pomiarów produkcji i popytu",
+      "Brak zakończonych pomiarów produkcji i zapotrzebowania",
     );
     if (feed === "empty") {
       await expect(page.getByRole("button", { name: "Ostatni pomiar" })).toBeDisabled();
@@ -467,7 +469,7 @@ for (const feed of ["price", "flow", "empty", "forecast"] as const) {
     if (feed === "flow")
       await expect(page.locator(".flow-summary")).toContainText("wymiana zbilansowana");
     if (feed === "forecast") {
-      await expect(page.locator(".status-strip")).toContainText("Wskazanie Kompasu · nie pomiar");
+      await expect(page.locator(".status-strip")).toContainText("Prognoza Kompasu PSE");
     }
   });
 }
@@ -528,7 +530,7 @@ test("mobile secondary text and chart ticks contrast with their panels; evidence
   const sourceBox = await source.boundingBox();
   expect(sourceBox?.width).toBeGreaterThanOrEqual(44);
   expect(sourceBox?.height).toBeGreaterThanOrEqual(44);
-  const endpointBox = await card.getByRole("link", { name: "Zobacz odpowiedź API" }).boundingBox();
+  const endpointBox = await card.getByRole("link", { name: "Otwórz dane źródłowe" }).boundingBox();
   expect(endpointBox?.height).toBeGreaterThanOrEqual(44);
   expect(endpointBox!.y - (sourceBox!.y + sourceBox!.height)).toBeGreaterThanOrEqual(8);
   await page.keyboard.press("Escape");

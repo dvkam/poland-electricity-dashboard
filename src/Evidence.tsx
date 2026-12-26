@@ -75,10 +75,7 @@ export function Evidence({ request, day, point, dispatch, restoreFocus }: Eviden
       aria-labelledby="evidence-title"
     >
       <div className="dialog-heading">
-        <div>
-          <span className="eyebrow">ZA KAŻDĄ LICZBĄ JEST ŹRÓDŁO</span>
-          <h2 id="evidence-title">Dane i metodologia</h2>
-        </div>
+        <h2 id="evidence-title">Dane i metodologia</h2>
         <button
           ref={closeButton}
           onKeyDown={scrollFromClose}
@@ -93,18 +90,18 @@ export function Evidence({ request, day, point, dispatch, restoreFocus }: Eviden
       </div>
       <div className="dialog-content" ref={content}>
         <p className="dialog-intro">
-          Pomiary są wstępne i mogą być korygowane. Pokazujemy przedziały czasu w Polsce, zachowując
-          znaczniki UTC. Dane z różnych źródeł mogą pojawiać się w różnym czasie.
+          PSE i Energy-Charts publikują dane w różnym czasie i mogą je korygować. Kreska oznacza
+          brak danych.
         </p>
         {point && (
           <p className="observation-context">
-            <b>Wybrany przedział: {intervalLabel(point)}</b>
-            <span>Produkcja i popyt: {generationIntervalLabel(point)}</span>
+            <b>Wybrany kwadrans · {intervalLabel(point)}</b>
+            <span>Produkcja i zapotrzebowanie · {generationIntervalLabel(point)}</span>
             <span>
               {fullTime(point.start)} → {fullTime(point.end)}
             </span>
             <span>
-              UTC: {point.start} → {point.end}
+              UTC · {point.start} → {point.end}
             </span>
           </p>
         )}
@@ -132,11 +129,11 @@ export function Evidence({ request, day, point, dispatch, restoreFocus }: Eviden
             <p>{source.note}</p>
             <dl>
               <div>
-                <dt>Ostatnie skuteczne pobranie</dt>
-                <dd>{source.fetchedAt ? fullTime(source.fetchedAt) : "Brak udanego pobrania"}</dd>
+                <dt>Ostatnie udane pobranie</dt>
+                <dd>{source.fetchedAt ? fullTime(source.fetchedAt) : "Brak"}</dd>
               </div>
               <div>
-                <dt>Sposób dostarczenia</dt>
+                <dt>Stan danych</dt>
                 <dd>{sourceDeliveryStatus(source).label}</dd>
               </div>
             </dl>
@@ -148,50 +145,52 @@ export function Evidence({ request, day, point, dispatch, restoreFocus }: Eviden
               command={{ type: "source.open", source: source.id, link: "endpoint" }}
               dispatch={dispatch}
             >
-              Zobacz odpowiedź API <ArrowUpRight size={13} />
+              Otwórz dane źródłowe <ArrowUpRight size={13} />
             </CommandLink>
           </article>
         ))}
-        {!day && <p>Informacje o pobraniach pojawią się po załadowaniu dnia.</p>}
+        {!day && <p>Brak informacji o pobraniu danych za wybrany dzień.</p>}
         <div className="methodology">
-          <h3>Jak czytać dashboard</h3>
+          <h3>Jak czytać dane</h3>
           <p>
-            <b>Produkcja a zużycie.</b> Miks opisuje publiczną produkcję netto raportowaną przez
-            Energy-Charts, a nie pochodzenie energii w Twoim gniazdku. Zapotrzebowanie jest
-            oddzielnym szeregiem. Nie wymuszamy równości pomiędzy seriami o różnych definicjach.
+            <b>Produkcja netto.</b> Energy-Charts podaje produkcję publiczną i zapotrzebowanie
+            oddzielnie. Ich wartości mogą się różnić. Udziały źródeł w krajowej produkcji nie
+            opisują prądu zużywanego w konkretnym domu.
           </p>
           <p>
-            <b>OZE.</b> Udział w przedziale podaje Energy-Charts. Średnią dla dnia szacujemy z tych
-            zaokrąglonych udziałów, ważąc je energią z produkcji bez rozładowania magazynów.
+            <b>Odnawialne źródła energii.</b> Udział OZE w każdym przedziale podaje Energy-Charts.
+            Średnią dzienną szacujemy z zaokrąglonych udziałów. Wagę każdego pomiaru wyznacza ilość
+            wyprodukowanej energii po odjęciu energii oddanej przez magazyny.
           </p>
           <p>
-            <b>Granice.</b> Saldo to suma sześciu fizycznych przekrojów PSE dla tego samego
-            kwadransa. Jeśli brakuje jednego odczytu, saldo pozostaje nieznane. Importu nie
-            traktujemy jako oceny jakości ani bezpieczeństwa sieci.
+            <b>Saldo przepływów.</b> Od importu odejmujemy eksport. Saldo dla Polski wymaga odczytów
+            w obu kierunkach na wszystkich sześciu granicach w tym samym kwadransie. Przepływy
+            fizyczne mogą różnić się od wymiany handlowej. Sam import nie świadczy o bezpieczeństwie
+            sieci.
           </p>
           <p>
-            <b>Czas.</b> Każdy kwadrans ma osobny początek i koniec w UTC. Doba w strefie
-            Europe/Warsaw może mieć 92, 96 lub 100 kwadransów. Czas raportu PSE dla cen i przepływów
-            oznacza koniec przedziału.
+            <b>Czas polski.</b> Doba ma zwykle 96 kwadransów. Przy zmianie czasu ma ich 92 lub 100.
+            W raporcie PSE dla cen i przepływów godzina oznacza koniec kwadransa. W pliku CSV
+            początek i koniec podajemy w UTC.
           </p>
           <p>
-            <b>Aktualność.</b> „Dane opóźnione” oznaczają, że ostatni dostępny pomiar produkcji
-            zakończył się ponad godzinę temu. Świeże pobranie może zawierać stary pomiar. Dzisiejsze
-            podsumowanie obejmuje tylko dostępne pomiary.
+            <b>Dane opóźnione.</b> Ostatni dostępny pomiar Energy-Charts zakończył się ponad godzinę
+            temu. Czas pobrania wskazuje, kiedy serwis odebrał dane. Lokalne kopie odpowiedzi
+            zapisujemy wraz z czasem pobrania.
           </p>
           <p>
-            <b>Cena.</b> PLN/MWh ÷ 1000 = PLN/kWh, ale ta konwersja nie dodaje dystrybucji, opłat
-            ani podatków. Nie wyliczamy oszczędności z samego RCE.
+            <b>Rynkowa cena energii.</b> Aby przeliczyć zł/MWh na zł/kWh, podziel cenę przez 1000.
+            Sama RCE nie wystarczy do obliczenia rachunku ani oszczędności.
           </p>
           <p>
-            <b>Publikacje.</b> Podsumowania powstają z reguł i obliczeń, bez generowania faktów
-            przez AI. Nie stwierdzają przyczyn zmian. Zachowujemy lokalne kopie odpowiedzi źródeł
-            wraz z czasem pobrania.
+            <b>Podsumowanie dnia.</b> Dla produkcji i OZE liczymy tylko zakończone pomiary. Dla RCE
+            uwzględniamy wszystkie opublikowane ceny, także na późniejsze godziny. Wyniki obliczeń
+            nie wyjaśniają przyczyn zmian.
           </p>
           <p>
-            <b>Uznanie autorstwa.</b> Dane produkcji: Fraunhofer ISE, Energy-Charts, na podstawie
-            ENTSO-E. Ceny, przepływy i wskazania Kompasu: Polskie Sieci Elektroenergetyczne. Serwis
-            niezależny, nie jest oficjalną aplikacją tych organizacji.
+            <b>Źródła.</b> Fraunhofer ISE publikuje dane ENTSO-E w serwisie Energy-Charts. Polskie
+            Sieci Elektroenergetyczne publikują ceny, przepływy i wskazania Kompasu. Prąd Polski
+            jest niezależny od tych organizacji.
           </p>
         </div>
       </div>

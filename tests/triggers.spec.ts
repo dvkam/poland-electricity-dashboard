@@ -202,7 +202,7 @@ test("reselecting the active chart mode or tariff does not replay its entrance",
       page.locator(".chart-container"),
     ],
     [
-      page.getByRole("button", { name: "Stała · G11", exact: true }),
+      page.getByRole("button", { name: "G11 · jedna strefa", exact: true }),
       page.locator(".tariff-explanation"),
     ],
   ] as const) {

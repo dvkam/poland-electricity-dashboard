@@ -79,10 +79,10 @@ export function summarize(points: readonly Point[], now: number) {
         name: "Łączna produkcja",
         ...coverage(points, (p) => complete(p) && p.generationMw !== null, generationInterval),
       },
-      { name: "Cena RCE", ...coverage(points, price) },
-      { name: "Saldo sześciu granic", ...coverage(points, (p) => p.netImportMw !== null) },
+      { name: "Rynkowa cena energii", ...coverage(points, price) },
+      { name: "Saldo przepływów", ...coverage(points, (p) => p.netImportMw !== null) },
       {
-        name: "Wskazanie Kompasu",
+        name: "Energetyczny Kompas PSE",
         ...coverage(points, (p) => p.guidance !== null, guidanceHourInterval),
       },
     ],

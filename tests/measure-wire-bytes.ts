@@ -95,7 +95,7 @@ async function measure() {
 
     phase = "controls";
     await slider.press("ArrowLeft");
-    await page.getByRole("button", { name: "Stała · G11", exact: true }).click();
+    await page.getByRole("button", { name: "G11 · jedna strefa", exact: true }).click();
     await page.getByRole("navigation").getByRole("button", { name: "Dane i metodologia" }).click();
     const dialog = page.getByRole("dialog");
     await dialog.waitFor();

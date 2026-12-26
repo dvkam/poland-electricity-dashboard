@@ -3,15 +3,15 @@ import { z } from "zod/mini";
 const nullableNumber = z.nullable(z.number());
 const timestamp = z.iso.datetime({ offset: true });
 export const fuels = [
-  { key: "coal", label: "Węgiel kamienny", short: "Węgiel", color: "#465264" },
-  { key: "lignite", label: "Węgiel brunatny", short: "Brunatny", color: "#8a98a8" },
+  { key: "coal", label: "Węgiel kamienny", short: "Węgiel kamienny", color: "#465264" },
+  { key: "lignite", label: "Węgiel brunatny", short: "Węgiel brunatny", color: "#8a98a8" },
   { key: "gas", label: "Gaz", short: "Gaz", color: "#b3bac6" },
   { key: "wind", label: "Wiatr", short: "Wiatr", color: "#3f9b8f" },
   { key: "solar", label: "Słońce", short: "Słońce", color: "#efbb48" },
   { key: "hydro", label: "Woda", short: "Woda", color: "#559aca" },
   { key: "biomass", label: "Biomasa", short: "Biomasa", color: "#8baf6d" },
   { key: "storage", label: "Magazyny energii", short: "Magazyny", color: "#9c87bc" },
-  { key: "other", label: "Pozostałe", short: "Inne", color: "#c4cbd3" },
+  { key: "other", label: "Pozostałe", short: "Pozostałe", color: "#c4cbd3" },
 ] as const;
 export type Fuel = (typeof fuels)[number]["key"];
 export const borderCodes = ["DE", "CZ", "SK", "UA", "LT", "SE"] as const;
@@ -322,8 +322,7 @@ export function fallbackInterval(points: readonly Point[], now: number) {
   if (index < 0) return null;
   return {
     index,
-    label:
-      points[index]?.rcePlnMwh != null ? "Opublikowana cena RCE" : "Wskazanie Kompasu · nie pomiar",
+    label: points[index]?.rcePlnMwh != null ? "Opublikowana RCE" : "Prognoza Kompasu PSE",
   };
 }
 
@@ -372,24 +371,24 @@ export function renewableEnergyShare(points: readonly Point[]): number | null {
 
 export const tariffCopy = {
   G11: {
-    title: "Nawet gdy cena na giełdzie spada, Twoja stawka nie zmienia się z godziny na godzinę.",
-    text: "Przy stałej, jednostrefowej cenie energii przesunięcie tego samego zużycia na inną porę zwykle nie obniża kosztu. RCE nie jest ceną Twojej umowy.",
-    note: "Najpierw sprawdź cenę energii i opłaty na swojej fakturze.",
+    title: "Jedna stawka przez całą dobę",
+    text: "Przy stałej cenie za kWh pranie w południe kosztuje tyle samo co wieczorem, nawet gdy RCE spada.",
+    note: "Sprawdź na fakturze stawkę za kWh energii czynnej.",
   },
   G12: {
-    title: "Liczą się strefy Twojej taryfy.",
-    text: "W taryfie strefowej koszt zależy od godzin i warunków określonych w umowie oraz taryfie dystrybucyjnej. Dzisiejszy wykres RCE nie wyznacza tych stref.",
-    note: "Godziny i stawki mogą różnić się między operatorami i ofertami.",
+    title: "Stawka zależy od godziny",
+    text: "W G12 obowiązują dwie strefy, w G13 trzy. Tańsze godziny wynikają z taryfy i mogą się różnić od godzin z najniższą RCE.",
+    note: "Sprawdź strefy w umowie ze sprzedawcą i w taryfie dystrybutora.",
   },
   dynamic: {
-    title: "Sprawdź, jaki indeks rozlicza Twoja umowa.",
-    text: "Cena dynamiczna może zależeć od innego indeksu niż RCE. Do ceny energii dochodzą składniki umowy, dystrybucja i podatki. Ujemne RCE nie oznacza automatycznie darmowego prądu.",
-    note: "Nie obliczamy tutaj rachunku ani oszczędności.",
+    title: "Który indeks stosuje sprzedawca?",
+    text: "Cena może zależeć od innego indeksu niż RCE. Nawet przy ujemnej RCE do rachunku dochodzą opłaty za dystrybucję i podatki.",
+    note: "Sprawdź w umowie wzór na cenę energii i marżę sprzedawcy.",
   },
   PV: {
-    title: "Własny prąd ma własną ekonomię.",
-    text: "Autokonsumpcja może mieć wartość także przy stałej cenie zakupu. Wynik zależy od Twojej produkcji, zużycia i sposobu rozliczania nadwyżek: opustów, RCEm lub RCE.",
-    note: "Krajowa produkcja PV nie jest prognozą Twojej instalacji.",
+    title: "Ile energii zużywasz na miejscu?",
+    text: "Zużywając prąd z paneli, kupujesz mniej energii z sieci. Rozliczenie nadwyżek zależy od umowy. Sprawdź, czy korzystasz z opustów, miesięcznej RCEm czy RCE.",
+    note: "Wykres obejmuje całą Polskę. Produkcję swojej instalacji sprawdź na falowniku.",
   },
 } as const;
 export type Tariff = keyof typeof tariffCopy;
