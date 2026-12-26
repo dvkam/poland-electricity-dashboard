@@ -44,6 +44,10 @@ let () =
   check "UTC timestamp parsing without seconds"
     (Time.parse_utc "2026-09-13 22:00" = Some summer);
   check "null never becomes zero" (Normalize.sum [ Some 4.; None ] = None);
+  check "balanced decimal MW do not produce a phantom net import"
+    (Normalize.sum [ Some 0.1; Some 0.2; Some (-0.3) ] = Some 0.);
+  check "sub-watt readings are not rounded away"
+    (Normalize.sum [ Some 0.0000001 ] = Some 0.0000001);
   let imported =
     Normalize.flow_json "DE" (Some (`Assoc [ ("value", `Float 500.) ]))
   in
@@ -237,13 +241,8 @@ let () =
     |> List.find (fun flow -> get "country" flow = `String "UA")
   in
   check "nonzero auxiliary UA_DOB is not double-counted in UA or national net"
-    ((match num (get "signedImportMw" ukraine) with
-       | Some n -> abs_float (n -. -55.835) < 0.001
-       | None -> false)
-    &&
-    match num (get "netImportMw" dob_point) with
-    | Some n -> abs_float (n -. 970.034) < 0.001
-    | None -> false)
+    (num (get "signedImportMw" ukraine) = Some (-55.835)
+    && num (get "netImportMw" dob_point) = Some 970.034)
 
 let () =
   let series name value =
@@ -559,6 +558,20 @@ let () =
   in
   let envelope fields = `Assoc [ ("value", `List [ `Assoc fields ]) ] in
   let valid = envelope row in
+  let valid_flow section value =
+    Store.valid_pse_row ~date "flows"
+      (`Assoc
+         (("section_code", `String section)
+         :: ("value", value)
+         :: List.remove_assoc "rce_pln" row))
+  in
+  check "PSE signs agree with each reported direction"
+    (valid_flow "DE-PL" (`Float 1.)
+    && valid_flow "PL-DE" (`Float (-1.))
+    && valid_flow "PL-DE" (`Float 0.)
+    && valid_flow "DE-PL" `Null
+    && (not (valid_flow "DE-PL" (`Float (-1.))))
+    && not (valid_flow "PL-DE" (`Float 1.)));
   Store.validate ~date "prices"
     (envelope (("rce_pln", `Null) :: List.remove_assoc "rce_pln" row));
   let dir = Filename.temp_file "pse-cache" "" in
@@ -597,6 +610,12 @@ let () =
         [
           envelope (List.remove_assoc "rce_pln" row);
           `Assoc [];
+          envelope
+            (("dtime_utc", `String "2026-10-25X19:15")
+            :: List.remove_assoc "dtime_utc" row);
+          envelope
+            (("dtime_utc", `String "2026-10-25 19:15:00.000000001")
+            :: List.remove_assoc "dtime_utc" row);
           envelope
             (("period_utc", `String "18:15 - 19:15")
             :: List.remove_assoc "period_utc" row);

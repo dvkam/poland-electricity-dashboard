@@ -6,8 +6,7 @@ let iso seconds =
 let parse_time value =
   let value = String.trim value in
   let normalized =
-    if String.contains value 'T' then value
-    else if String.length value >= 16 then
+    if String.length value >= 16 && value.[10] = ' ' then
       String.sub value 0 10 ^ "T"
       ^ String.sub value 11 (String.length value - 11)
       ^ if String.length value = 16 then ":00Z" else "Z"
@@ -18,6 +17,12 @@ let parse_time value =
   | Error _ -> None
 
 let parse_utc value = Option.map Ptime.to_float_s (parse_time value)
+
+(* A subsecond offset can disappear when converting modern dates to floating
+   point Unix seconds. Check the original interval boundary first. *)
+let whole_seconds t =
+  if Ptime.equal t (Ptime.truncate ~frac_s:0 t) then Some (Ptime.to_float_s t)
+  else None
 
 (* Publication timestamps identify revisions. Retain source fractions when
    converting them to UTC, including revisions published within one second. *)

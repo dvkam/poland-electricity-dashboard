@@ -83,7 +83,10 @@ let flow_payload ?(null_value = false) date =
         ("dtime_utc", `String "2026-10-25 19:15");
         ("period_utc", `String "19:00 - 19:15");
         ("section_code", `String section);
-        ("value", if null_value && section = "DE-PL" then `Null else `Float 1.);
+        ( "value",
+          if null_value && section = "DE-PL" then `Null
+          else if String.starts_with ~prefix:"PL-" section then `Float (-1.)
+          else `Float 1. );
         ("publication_ts_utc", `String "2026-10-25 19:20:00");
       ]
   in

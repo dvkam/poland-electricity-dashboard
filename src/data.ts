@@ -85,6 +85,13 @@ export const daySchema = z
       message: "Source IDs must be unique",
     }),
     z.refine(
+      ({ points }) =>
+        points.every(
+          ({ flows }) => new Set(flows.map((flow) => flow.country)).size === flows.length,
+        ),
+      { path: ["points"], message: "Each quarter can have only one net flow per border" },
+    ),
+    z.refine(
       ({ date, points }) => {
         const first = points[0];
         if (!first) return false;
@@ -98,6 +105,8 @@ export const daySchema = z
           today(end) !== date &&
           points.every(
             (point, index) =>
+              !/\.[0-9]*[1-9]/.test(point.start) &&
+              !/\.[0-9]*[1-9]/.test(point.end) &&
               Date.parse(point.start) === start + index * quarterMs &&
               Date.parse(point.end) === start + (index + 1) * quarterMs,
           )
@@ -188,6 +197,18 @@ export function flowDirection(signedImportMw: number | null | undefined): FlowDi
   if (signedImportMw > 0) return "import";
   if (signedImportMw < 0) return "export";
   return "balanced";
+}
+const smallFlowMw = new Intl.NumberFormat("pl-PL", { maximumFractionDigits: 3 });
+export function flowMagnitude(signedMw: number | null | undefined, unit: "MW" | "GW") {
+  const mw = signedMw == null ? null : Math.abs(signedMw);
+  // Keep a directional flow distinct from a genuinely balanced reading.
+  if (mw !== null && mw > 0 && mw < (unit === "GW" ? 5 : 0.5)) {
+    return { value: mw < 0.001 ? "<0,001" : smallFlowMw.format(mw), unit: "MW" };
+  }
+  return {
+    value: unit === "GW" ? numberLabel(mwToGw(mw), 2) : numberLabel(mw, 0),
+    unit,
+  };
 }
 export function priceBounds(points: readonly Point[]) {
   const valid = points.flatMap((point) => (point.rcePlnMwh === null ? [] : [point.rcePlnMwh]));
