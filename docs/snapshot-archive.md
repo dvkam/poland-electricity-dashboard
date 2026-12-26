@@ -37,7 +37,7 @@ The running service compacts duplicates once a day in a worker thread (never in 
 
 The command writes `archive-retention-index.json` before deleting duplicates. For every feed/date/digest edition the index records the retained latest-retrieval snapshot, every retrieval time (including fractions of a second), retrieval count, and source attribution. Keeping the newest duplicate lets recovery follow a provider revert to an earlier payload. Repeated compactions merge the existing index rather than dropping earlier retrieval times or editions. When a source changes while its payload stays the same, `sourceHistory` groups retrieval times by the original attribution. With a single attribution, `source` applies to every retrieval. The active cache and all distinct editions stay in place.
 
-An unreadable or malformed index stops compaction before any deletion. The report command fails and the health endpoint returns HTTP 503. Restore the intact index from backup before retrying. Rebuilding an index from already compacted files alone cannot recover earlier retrieval times. Run manual compaction on a copy or with the backend stopped.
+Before deleting duplicates, compaction checks that the index records the retained file’s retrieval time and source together. It accepts both rounded microseconds and the truncated microseconds written by older versions. A mismatch stops compaction without changing the index or snapshots. An unreadable or structurally malformed index also causes the report command to fail and the health endpoint to return HTTP 503. Restore the intact index from backup before retrying. Rebuilding an index from already compacted files alone cannot recover earlier retrieval times. Run manual compaction on a copy or with the backend stopped.
 
 ## Restore a backup
 
@@ -48,7 +48,7 @@ mkdir /tmp/recovered-data
 /app/archive-tool restore /backup/data /tmp/recovered-data 2026-10-25
 ```
 
-For each feed the tool selects the active backup file if it passes the service's checks, otherwise the newest valid archived snapshot for that date. Envelopes whose recorded `payloadDigest` does not match their payload are rejected as corrupt rather than restored. It writes exactly the four canonical cache files, compares the restored payload digest and raw row count with the selected source rows, validates each payload with the production reader, prints `verified: true` only when all four comparisons pass, and reports `recoverySeconds` plus restored `storageBytes`. Do not use the target unless the report is verified.
+For each feed the tool selects the active backup file if it passes the service's checks, otherwise the newest valid archived snapshot for that date. Envelopes whose recorded `payloadDigest` does not match their payload are rejected as corrupt rather than restored. It writes exactly the four canonical cache files, compares the restored payload digest, raw row count and API retrieval timestamp with the selected backup, validates each payload with the production reader, prints `verified: true` only when all four comparisons pass, and reports `recoverySeconds` plus restored `storageBytes`. Do not use the target unless the report is verified.
 
 A normal backend treats an old restored cache as stale and revalidates it against the live provider, which is correct for disaster recovery but wrong for a point-in-time audit. For the verification service, start exactly one backend in read-only archive mode so upstream revisions cannot replace the restored edition:
 

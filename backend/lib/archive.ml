@@ -113,14 +113,16 @@ let identity_of_path path = identity_of_filename (Filename.basename path)
 let payload_digest payload =
   Digest.BLAKE256.(to_hex (string (Yojson.Safe.to_string payload)))
 
-let precise_iso seconds =
-  (* Unix.gettimeofday returns binary floats. Truncating 0.000000953...
-     would collapse a one-microsecond difference into the previous second. *)
-  let rounded =
-    Option.bind (Ptime.Span.of_float_s seconds) (fun span ->
-        Ptime.of_span (Ptime.Span.round ~frac_s:6 span))
+let precise_iso ?(truncate = false) seconds =
+  (* Current indexes round binary floats to the nearest microsecond.
+     Truncation is only for matching an existing legacy index. *)
+  let instant =
+    if truncate then Ptime.of_float_s seconds
+    else
+      Option.bind (Ptime.Span.of_float_s seconds) (fun span ->
+          Ptime.of_span (Ptime.Span.round ~frac_s:6 span))
   in
-  match rounded with
+  match instant with
   | Some time -> Ptime.to_rfc3339 ~frac_s:6 ~tz_offset_s:0 time
   | None -> invalid_arg "Invalid timestamp"
 
@@ -219,11 +221,6 @@ let archived snapshots =
 let sum_bytes snapshots =
   List.fold_left (fun total snapshot -> total + snapshot.bytes) 0 snapshots
 
-let latest_fetched snapshots =
-  List.fold_left
-    (fun latest snapshot -> max latest snapshot.fetched_at)
-    0. snapshots
-
 let digest_groups snapshots =
   let groups = Hashtbl.create 64 in
   List.iter
@@ -287,8 +284,9 @@ let growth_json archive now =
       ("last7DaysBytes", `Int (since (7. *. 86400.)));
     ]
 
-let json_time_option value =
-  if value <= 0. then `Null else `String (Time.iso value)
+let latest_fetched = function
+  | [] -> None
+  | snapshots -> Some (newest snapshots).fetched_at
 
 let row_count feed payload =
   match feed with
@@ -739,7 +737,7 @@ let monitor_json ~is_valid ~directory ~now ?(retries = []) () =
           ("url", `String home);
           ("note", `String note);
           ( "lastSuccessfulFetch",
-            json_time_option
+            Normalize.json_time
               (latest_fetched
                  (List.filter (fun snapshot -> snapshot.payload) feed_snapshots))
           );
@@ -903,8 +901,9 @@ let restore_day ~is_valid ~source_directory ~target_directory ~date =
           Filename.concat target_directory (cache_filename feed date)
         in
         copy_file snapshot.path target;
-        (* Raw provider files rely on mtime for their retrieval time. *)
-        Unix.utimes target snapshot.fetched_at snapshot.fetched_at;
+        (* Raw files rely on mtime. Passing two zeroes would set both times
+           to now, so use the actual access time even for epoch retrievals. *)
+        Unix.utimes target (Unix.gettimeofday ()) snapshot.fetched_at;
         let restored =
           match read_snapshot target with
           | Some value -> value
@@ -912,14 +911,18 @@ let restore_day ~is_valid ~source_directory ~target_directory ~date =
         in
         let source_rows = row_count feed snapshot.payload in
         let restored_rows = row_count feed restored.payload in
+        let retrieved_at = Time.iso snapshot.fetched_at in
+        let same_time = Time.iso restored.fetched_at = retrieved_at in
         let verified =
-          restored.digest = snapshot.digest && restored_rows = source_rows
+          same_time
+          && restored.digest = snapshot.digest
+          && restored_rows = source_rows
         in
         `Assoc
           [
             ("id", `String feed);
             ("restoredFrom", `String (Filename.basename snapshot.path));
-            ("retrievedAt", `String (Time.iso snapshot.fetched_at));
+            ("retrievedAt", `String retrieved_at);
             ("payloadDigest", `String snapshot.digest);
             ("rows", `Int source_rows);
             ("restoredRows", `Int restored_rows);
@@ -932,6 +935,7 @@ let restore_day ~is_valid ~source_directory ~target_directory ~date =
                   ( "rawPayloadDigestMatches",
                     `Bool (restored.digest = snapshot.digest) );
                   ("rawRowCountMatches", `Bool (restored_rows = source_rows));
+                  ("retrievedAtMatches", `Bool same_time);
                 ] );
           ])
       selected
@@ -988,12 +992,21 @@ let compact ~directory =
       let retrievals =
         List.filter_map
           (fun snapshot ->
-            (* Older indexes truncated fractions. Re-indexing the retained
-               file under rounded precision could invent a retrieval. *)
-            if Some (Filename.basename snapshot.path) = indexed_path then None
-            else
-              Some
-                (precise_iso snapshot.fetched_at, source_snapshot_json snapshot))
+            let time = precise_iso snapshot.fetched_at in
+            let source = source_snapshot_json snapshot in
+            if Some (Filename.basename snapshot.path) <> indexed_path then
+              Some (time, source)
+            else begin
+              (* A filename alone cannot establish that the recorded time
+                 and source survived the previous compaction. *)
+              let legacy = precise_iso ~truncate:true snapshot.fetched_at in
+              let matches (recorded, attribution) =
+                (recorded = time || recorded = legacy)
+                && Yojson.Safe.equal attribution source
+              in
+              if not (List.exists matches previous) then invalid_index ();
+              None
+            end)
           sorted
         @ previous
       in
