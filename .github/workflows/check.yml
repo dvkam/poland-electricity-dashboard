@@ -50,3 +50,9 @@ jobs:
           PLAYWRIGHT_CHANNEL: chromium
       - run: opam install ocamlformat.0.30.0 --yes
       - run: opam exec -- dune build --root backend @fmt
+  production:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+      - run: python3 -B tests/runtime_smoke.py

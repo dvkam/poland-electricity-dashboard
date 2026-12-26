@@ -1,0 +1,10 @@
+services:
+  api:
+    environment:
+      ARCHIVE_READ_ONLY: "1"
+    healthcheck:
+      interval: 2s
+      retries: 15
+  web:
+    ports: !override
+      - "127.0.0.1::80"

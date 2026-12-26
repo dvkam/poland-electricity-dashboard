@@ -48,3 +48,9 @@ Run `pnpm run check` and `opam exec -- dune runtest --root backend`. The [CI wor
 Data: [PSE](https://www.pse.pl/dane-systemowe), [Fraunhofer ISE Energy-Charts](https://www.energy-charts.info/) and [ENTSO-E](https://transparency.entsoe.eu/). Coverage varies by date and provider. Energy-Charts v2 responses state CC BY 4.0 attribution to energy-charts.info; check source terms before redistributing. This independent project is not endorsed by those providers.
 
 See [open issues](https://github.com/dvkam/poland-electricity-dashboard/issues) for current work, [historical coverage](docs/historical-coverage.md) for verified fuel-inventory dates and border-flow reconciliation, and the archived [verification record](https://github.com/dvkam/poland-electricity-dashboard/blob/90be1c9b944e45464b4a70a0169b8b2a587bc9bd/VALIDATION.md) and [project handover](https://github.com/dvkam/poland-electricity-dashboard/blob/90be1c9b944e45464b4a70a0169b8b2a587bc9bd/docs/project-handover.md) for dated evidence and decisions.
+
+## Release checks
+
+Run `python3 -B tests/runtime_smoke.py` with Docker Compose 2.24.4+ to build both production images. The check creates a separate project on a random loopback port, restores the autumn clock-change fixtures into a new volume and compares all 100 quarters through Nginx before and after restarting the API. It removes its own volume on exit.
+
+For a same-origin release, put HTTPS in front of the web service on loopback and forward both the dashboard and `/api/`. Record the deployed Git SHA and image IDs and back up the data volume before each upgrade. Verify a historical date, source details and CSV from the public origin. To roll back, stop the new API, redeploy the previous images against the same volume and recheck health and a saved day. If the archive changed incompatibly, [restore the backup](docs/snapshot-archive.md) into a clean volume first.
