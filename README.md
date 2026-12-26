@@ -49,7 +49,7 @@ const api = window.dashboard;
 api.dispatch({ type: "timeline.view", view: "demand" });
 ```
 
-`dispatch` returns `{ ok: true }` or `{ ok: false, error }`. Read the committed state with `getState()`. To wait for changes, including data loads, call `subscribe(listener)`. It returns an unsubscribe function. Browser policies apply to popups and downloads.
+`dispatch` returns `{ ok: true }` or `{ ok: false, error }`. Use `getState()` to read the latest rendered state, including any active slider preview. To wait for changes, including data loads, call `subscribe(listener)`. It returns an unsubscribe function. Browser policies apply to popups and downloads.
 
 ## Sources and usage rights
 

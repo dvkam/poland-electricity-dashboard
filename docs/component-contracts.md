@@ -110,7 +110,7 @@ In Polish the first example shows a dash and the second shows `0,00`. In English
 [Timeline](../src/Timeline.tsx) and [PriceChart](../src/PriceChart.tsx) take `day`, `selected` and `dispatch`. Each section uses its heading as an accessible name and its SVG has an image role and label.
 
 - The timeline also receives `origin` and `view` (`mix` or `demand`). The “Widok wykresu” / “Chart view” group switches the view. Missing generation uses hatching. Missing demand breaks the line. Zero plots at the baseline.
-- A missing RCE price has no bar and displays a dash. Zero has a baseline bar and numeric value. Negative prices use `--measurement-price-negative`.
+- A missing RCE price has no bar and displays a dash. Zero has a baseline bar and numeric value. Unselected negative prices use `--measurement-price-negative`. The selected price uses `--measurement-price-selected` regardless of sign.
 - [FlowMap](../src/FlowMap.tsx) receives `point`, `ui` and `dispatch`. Its labeled schematic has a signed table with a caption and scoped headers. A missing border shows a dash and “Brak danych” / “No data”. Zero shows “Równowaga” / “Balanced”. For the net total the label is “wymiana zbilansowana” / “balanced flow”.
 
 ### Daily summary and selected interval

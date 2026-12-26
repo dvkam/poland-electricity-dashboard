@@ -2,7 +2,7 @@
 
 Back up the entire flat `DATA_DIR`, including file modification times. Each feed has an active cache file per day (for example `prices-2026-10-25.json`) and a timestamped snapshot for each saved retrieval. After compaction, `archive-retention-index.json` records the retrievals represented by the remaining snapshots.
 
-Version 2 envelopes store `fetchedAt`, `retrievedAt`, a payload digest, source attribution and the decoded provider JSON. Serializing the JSON again can change its bytes. The API, monitor and restore tool reject missing or mismatched v2 digests, invalid fetch times or conflicting retrieval timestamps. Earlier envelopes with only `fetchedAt` and `payload` still work. For a raw provider file, its modification time supplies the retrieval time.
+Version 2 envelopes store `fetchedAt`, `retrievedAt`, a payload digest, source attribution and the decoded provider JSON. Serializing the JSON again can change its bytes. The API, monitor and restore tool reject missing or mismatched v2 digests, invalid fetch times or conflicting retrieval timestamps. Earlier envelopes with only `fetchedAt` and `payload` still work. For raw daily v2 and PSE objects, the archive reader uses the file’s modification time as the retrieval time. Monthly chart arrays require a cache envelope.
 
 ## Monthly generation files
 
