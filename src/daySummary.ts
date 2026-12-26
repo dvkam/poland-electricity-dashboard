@@ -1,3 +1,4 @@
+import { t as translate } from "./language";
 import {
   completedGeneration,
   guidanceHourInterval,
@@ -9,10 +10,14 @@ import type { Point } from "./data";
 export type Interval = Pick<Point, "start" | "end">;
 export type Reading = Interval & { index: number };
 
-const hoursFormat = new Intl.NumberFormat("pl-PL", { maximumFractionDigits: 2 });
+const polishHours = new Intl.NumberFormat("pl-PL", { maximumFractionDigits: 2 });
+const englishHours = new Intl.NumberFormat("en-GB", { maximumFractionDigits: 2 });
 
-export function coveredTime(quarters: number, dayQuarters: number): string {
-  return `${hoursFormat.format(quarters / 4)} z ${dayQuarters / 4} godz.`;
+export function coveredTime(quarters: number, dayQuarters: number, t = translate): string {
+  return t(
+    `${polishHours.format(quarters / 4)} z ${dayQuarters / 4} godz.`,
+    `${englishHours.format(quarters / 4)} of ${dayQuarters / 4} hours`,
+  );
 }
 
 function generationInterval(point: Point): Interval {
@@ -54,7 +59,7 @@ function coverage(
   return { count, latest: latest && sourceInterval(latest), gaps };
 }
 
-export function summarize(points: readonly Point[], now: number) {
+export function summarize(points: readonly Point[], now: number, t = translate) {
   const complete = (p: Point) => completedGeneration(p, now);
   const solar = (p: Point) => complete(p) && p.generation.solar !== null;
   const eligible = (p: Point) => complete(p) && renewableEnergyWeight(p) > 0;
@@ -76,13 +81,16 @@ export function summarize(points: readonly Point[], now: number) {
     contributors: readings(points, eligible, true),
     feeds: [
       {
-        name: "Łączna produkcja",
+        name: t("Łączna produkcja", "Total generation"),
         ...coverage(points, (p) => complete(p) && p.generationMw !== null, generationInterval),
       },
-      { name: "Rynkowa cena energii", ...coverage(points, price) },
-      { name: "Saldo przepływów", ...coverage(points, (p) => p.netImportMw !== null) },
+      { name: t("Rynkowa cena energii", "Market price"), ...coverage(points, price) },
       {
-        name: "Energetyczny Kompas PSE",
+        name: t("Saldo przepływów", "Net cross-border flow"),
+        ...coverage(points, (p) => p.netImportMw !== null),
+      },
+      {
+        name: t("Energetyczny Kompas PSE", "PSE Energy Compass"),
         ...coverage(points, (p) => p.guidance !== null, guidanceHourInterval),
       },
     ],

@@ -661,6 +661,7 @@ async function collectProfilePass(
 
   for (let i = 0; i < runs; i++) {
     const context = await browser.newContext({
+      locale: "pl-PL",
       viewport: profile.viewport,
       deviceScaleFactor: profile.deviceScaleFactor,
       isMobile: profile.isMobile,

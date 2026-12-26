@@ -20,6 +20,7 @@ export default defineConfig({
   expect: { timeout: 60_000 },
   fullyParallel: false,
   use: {
+    locale: "pl-PL",
     baseURL: "http://127.0.0.1:5173",
     browserName,
     // Full Chromium and its standalone headless shell handle background tabs differently.

@@ -179,7 +179,21 @@ svg {
   border-left: 1px solid #e0e5ec;
   line-height: 22px;
 }
+.language-toggle {
+  flex: 0 0 44px;
+  height: 44px;
+  border-radius: 10px;
+  border: 1px solid var(--border, #dce1e8);
+  font-size: 13px;
+  font-weight: 650;
+}
+@media (hover: hover) {
+  .language-toggle:hover {
+    background: #f4f6f8;
+  }
+}
 .header-inner nav {
+  margin-left: auto;
   display: flex;
   height: 100%;
   align-items: center;
@@ -558,7 +572,6 @@ h2 {
 }
 .chart-container svg {
   width: 100%;
-  height: auto;
   display: block;
 }
 .chart-container svg,
@@ -1387,6 +1400,12 @@ h2 {
   }
 }
 @media (max-width: 600px) {
+  /* Reserve the same line boxes while the local fonts load. */
+  .status-strip,
+  .snapshot-heading,
+  .stat-value {
+    line-height: 1.35;
+  }
   .site-header {
     height: 70px;
   }
@@ -1397,7 +1416,7 @@ h2 {
     padding-right: 18px;
   }
   .header-inner {
-    gap: 14px;
+    gap: 8px;
   }
   .header-inner nav {
     gap: 0;
@@ -1512,6 +1531,9 @@ h2 {
     height: 24px;
     border-radius: 6px;
   }
+  .currency-icon:lang(en) {
+    font-size: 11px;
+  }
   .stat-icon svg {
     width: 15px;
   }
@@ -1563,9 +1585,6 @@ h2 {
   }
   .chart-container {
     margin: 0 -5px;
-  }
-  .chart-container svg {
-    min-height: 170px;
   }
   .axis-label {
     font-size: 12px;
@@ -1662,9 +1681,6 @@ h2 {
   }
   .price-selected small {
     font-size: 12px;
-  }
-  .price-chart {
-    min-height: 120px;
   }
   .tariff-icon {
     width: 35px;
@@ -1774,5 +1790,14 @@ h2 {
   }
   .stat-icon {
     display: none;
+  }
+}
+
+@media (max-width: 380px) {
+  .header-inner nav button svg {
+    display: none;
+  }
+  .header-inner nav button {
+    line-height: 1.25;
   }
 }

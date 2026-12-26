@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { ArrowUpRight } from "lucide-react";
-import { numberLabel } from "./data";
+import { useLabels } from "./labels";
 import type { SourceId } from "./data";
 import type { TriggerClick } from "./triggerMotion";
 
@@ -29,6 +29,7 @@ export function Stat({
   period,
   onOpen,
 }: StatProps) {
+  const { numberLabel } = useLabels();
   return (
     <button
       type="button"
