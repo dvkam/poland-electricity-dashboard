@@ -1,10 +1,10 @@
 type identity = { feed : string; date : string; active : bool }
 
-type snapshot = {
+type 'a snapshot = {
   path : string;
   identity : identity;
   fetched_at : float;
-  payload : Yojson.Safe.t;
+  payload : 'a;
   bytes : int;
   digest : string;
   source : Yojson.Safe.t;
@@ -113,76 +113,104 @@ let identity_of_path path = identity_of_filename (Filename.basename path)
 let payload_digest payload =
   Digest.BLAKE256.(to_hex (string (Yojson.Safe.to_string payload)))
 
-let precise_iso seconds =
-  match Ptime.of_float_s seconds with
+let precise_iso ?(truncate = false) seconds =
+  (* Current indexes round binary floats to the nearest microsecond.
+     Truncation is only for matching an existing legacy index. *)
+  let instant =
+    if truncate then Ptime.of_float_s seconds
+    else
+      Option.bind (Ptime.Span.of_float_s seconds) (fun span ->
+          Ptime.of_span (Ptime.Span.round ~frac_s:6 span))
+  in
+  match instant with
   | Some time -> Ptime.to_rfc3339 ~frac_s:6 ~tz_offset_s:0 time
   | None -> invalid_arg "Invalid timestamp"
 
-let read_snapshot path =
-  match identity_of_path path with
-  | None -> None
-  | Some identity -> (
-      try
-        let envelope = Yojson.Safe.from_file path in
-        let stat = Unix.stat path in
-        let fields = match envelope with `Assoc fields -> fields | _ -> [] in
-        let envelope_payload = List.assoc_opt "payload" fields in
-        let envelope_shaped =
-          List.exists
-            (fun name -> List.mem_assoc name fields)
-            [
-              "schemaVersion";
-              "fetchedAt";
-              "retrievedAt";
-              "payloadDigest";
-              "payload";
-            ]
-        in
-        let payload, fetched_at, enveloped =
-          match
-            ( envelope_shaped,
-              envelope_payload,
-              Normalize.number (Normalize.field "fetchedAt" envelope) )
-          with
-          | true, Some payload, Some fetched -> (payload, fetched, true)
-          | true, _, _ -> failwith "Malformed cache envelope"
-          | false, _, _ -> (envelope, stat.st_mtime, false)
-        in
-        let digest = payload_digest payload in
-        let recorded_digest =
-          match envelope with
-          | `Assoc fields -> List.assoc_opt "payloadDigest" fields
-          | _ -> None
-        in
-        let integrity_ok =
-          if not enveloped then true
-          else
-            match recorded_digest with
-            | None -> true
-            | Some (`String recorded) -> recorded = digest
-            | Some _ -> false
-        in
-        if not integrity_ok then None
+(* Serve and inspect exactly the same editions. Only pre-versioned envelopes
+   may omit the digest. A raw provider backup has neither envelope marker. *)
+let read_file path =
+  try
+    let stat = Unix.stat path in
+    if stat.st_kind <> Unix.S_REG then None
+    else
+      let envelope = Yojson.Safe.from_file path in
+      let fields = match envelope with `Assoc fields -> fields | _ -> [] in
+      let field key = List.assoc_opt key fields in
+      (match field "schemaVersion" with
+      | None | Some (`Int 2) -> ()
+      | _ -> failwith "Unsupported cache envelope");
+      let payload, fetched_at =
+        match
+          ( field "payload",
+            Normalize.number (Normalize.field "fetchedAt" envelope) )
+        with
+        | Some payload, Some fetched -> (payload, fetched)
+        | None, None
+          when List.for_all
+                 (fun key -> field key = None)
+                 [
+                   "schemaVersion"; "fetchedAt"; "retrievedAt"; "payloadDigest";
+                 ]
+               && List.exists
+                    (fun key ->
+                      match field key with Some (`List _) -> true | _ -> false)
+                    [ "data"; "value" ] ->
+            (envelope, stat.st_mtime)
+        | _ -> failwith "Malformed cache envelope"
+      in
+      let digest = payload_digest payload in
+      let valid_digest =
+        match field "payloadDigest" with
+        | None -> field "schemaVersion" = None
+        | Some recorded -> recorded = `String digest
+      in
+      let valid_time =
+        if Option.is_none (Ptime.of_float_s fetched_at) then false
         else
-          Some
-            {
-              path;
-              identity;
-              fetched_at;
-              payload;
-              bytes = stat.st_size;
-              digest;
-              source = Normalize.field "source" envelope;
-            }
-      with _ -> None)
+          match field "retrievedAt" with
+          | None -> field "schemaVersion" = None
+          | Some (`String value) ->
+              Option.map Float.floor (Time.parse_utc value)
+              = Some (Float.floor fetched_at)
+          | _ -> false
+      in
+      if not (valid_digest && valid_time) then None
+      else
+        Some
+          ( payload,
+            fetched_at,
+            digest,
+            Normalize.field "source" envelope,
+            stat.st_size )
+  with Sys_error _ | Unix.Unix_error _ | Yojson.Json_error _ | Failure _ ->
+    None
+
+let snapshot_for_path identity path =
+  Option.map
+    (fun (payload, fetched_at, digest, source, bytes) ->
+      { path; identity; fetched_at; payload; bytes; digest; source })
+    (read_file path)
+
+let read_snapshot path =
+  Option.bind (identity_of_path path) (fun identity ->
+      snapshot_for_path identity path)
+
+(* Inspect a single file at a time. Production consumers keep only the
+   metadata needed by their operation, not a directory of parsed JSON. *)
+let fold_snapshots ?date visit initial directory =
+  Array.fold_left
+    (fun acc name ->
+      match identity_of_filename name with
+      | Some identity
+        when Option.fold ~none:true ~some:(( = ) identity.date) date -> (
+          match snapshot_for_path identity (Filename.concat directory name) with
+          | Some snapshot -> visit acc snapshot
+          | None -> acc)
+      | _ -> acc)
+    initial (Sys.readdir directory)
 
 let scan directory =
-  try
-    Sys.readdir directory |> Array.to_list
-    |> List.filter_map (fun name ->
-        let path = Filename.concat directory name in
-        if Sys.is_directory path then None else read_snapshot path)
-  with _ -> []
+  fold_snapshots (fun snapshots snapshot -> snapshot :: snapshots) [] directory
 
 let snapshots_for feed snapshots =
   List.filter (fun snapshot -> snapshot.identity.feed = feed) snapshots
@@ -192,11 +220,6 @@ let archived snapshots =
 
 let sum_bytes snapshots =
   List.fold_left (fun total snapshot -> total + snapshot.bytes) 0 snapshots
-
-let latest_fetched snapshots =
-  List.fold_left
-    (fun latest snapshot -> max latest snapshot.fetched_at)
-    0. snapshots
 
 let digest_groups snapshots =
   let groups = Hashtbl.create 64 in
@@ -209,15 +232,6 @@ let digest_groups snapshots =
       Hashtbl.replace groups key (snapshot :: existing))
     snapshots;
   Hashtbl.fold (fun _ group acc -> group :: acc) groups []
-
-let oldest snapshots =
-  match snapshots with
-  | [] -> invalid_arg "oldest: empty snapshot list"
-  | first :: rest ->
-      List.fold_left
-        (fun best snapshot ->
-          if snapshot.fetched_at <= best.fetched_at then snapshot else best)
-        first rest
 
 let newest snapshots =
   match snapshots with
@@ -270,8 +284,9 @@ let growth_json archive now =
       ("last7DaysBytes", `Int (since (7. *. 86400.)));
     ]
 
-let json_time_option value =
-  if value <= 0. then `Null else `String (Time.iso value)
+let latest_fetched = function
+  | [] -> None
+  | snapshots -> Some (newest snapshots).fetched_at
 
 let row_count feed payload =
   match feed with
@@ -279,36 +294,58 @@ let row_count feed payload =
       List.length (Normalize.list (Normalize.field "data" payload))
   | _ -> List.length (Normalize.list (Normalize.field "value" payload))
 
-let publication_delay_samples feed ~fetched_at payload =
+let generation_intervals date payload =
+  try
+    let normalized = Normalize.public_power_v2 ~date payload in
+    if Normalize.field "completeInventory" normalized <> `Bool true then []
+    else
+      let duration =
+        match
+          Normalize.number (Normalize.field "interval_minutes" normalized)
+        with
+        | Some 60. -> 3600.
+        | _ -> 900.
+      in
+      let valid_times =
+        Normalize.list (Normalize.field "unix_seconds" normalized)
+        |> List.filter_map Normalize.number
+      in
+      Normalize.list (Normalize.field "data" payload)
+      |> List.filter_map (fun row ->
+          match Normalize.timestamp "timestamp" row with
+          | Some start
+            when List.mem start valid_times
+                 &&
+                 match Normalize.field "values" row with
+                 | `Assoc fields ->
+                     fields <> []
+                     && List.for_all
+                          (fun (_, value) ->
+                            Option.is_some (Normalize.number value))
+                          fields
+                 | _ -> false ->
+              Some (start, start +. duration)
+          | _ -> None)
+  with Invalid_argument _ -> []
+
+let publication_delay_samples feed ~date ~fetched_at payload =
   let positive_minutes seconds = max 0. (seconds /. 60.) in
   match feed with
   | "generation" -> (
-      let rows = Normalize.list (Normalize.field "data" payload) in
-      let duration =
-        match Normalize.number (Normalize.field "interval_minutes" payload) with
-        | Some minutes when minutes > 0. -> minutes *. 60.
-        | _ -> 900.
+      (* Provider responses may already include empty intervals through
+         midnight. Only a completed reading can establish availability. *)
+      let latest =
+        generation_intervals date payload
+        |> List.fold_left
+             (fun latest (_, finish) ->
+               if finish > fetched_at then latest
+               else Some (max finish (Option.value ~default:finish latest)))
+             None
       in
-      let ends =
-        List.filter_map
-          (fun row ->
-            match Normalize.string (Normalize.field "timestamp" row) with
-            | Some value -> (
-                match Time.parse_time value with
-                | Some start -> Some (Ptime.to_float_s start +. duration)
-                | None -> None)
-            | None -> None)
-          rows
-      in
-      match ends with
-      | [] -> []
-      | latest :: rest ->
-          let latest_end = List.fold_left max latest rest in
-          let delay = positive_minutes (fetched_at -. latest_end) in
-          (* Energy-Charts has no per-reading publication timestamp. A retrieval
-             within a day of the interval is an operational availability sample;
-             older backfills are not evidence about publication latency. *)
-          if delay <= 1440. then [ delay ] else [])
+      match latest with
+      | Some finish when fetched_at -. finish <= 86400. ->
+          [ positive_minutes (fetched_at -. finish) ]
+      | _ -> [])
   | "guidance" ->
       Normalize.list (Normalize.field "value" payload)
       |> List.filter_map (fun row ->
@@ -363,40 +400,6 @@ let delay_stats_json samples =
           | [] -> None
           | first :: rest -> Some (List.fold_left max first rest)) );
     ]
-
-let generation_intervals date payload =
-  try
-    let normalized = Normalize.public_power_v2 ~date payload in
-    if Normalize.field "completeInventory" normalized <> `Bool true then []
-    else
-      let duration =
-        match
-          Normalize.number (Normalize.field "interval_minutes" normalized)
-        with
-        | Some 60. -> 3600.
-        | _ -> 900.
-      in
-      let valid_times =
-        Normalize.list (Normalize.field "unix_seconds" normalized)
-        |> List.filter_map Normalize.number
-      in
-      Normalize.list (Normalize.field "data" payload)
-      |> List.filter_map (fun row ->
-          match Normalize.timestamp "timestamp" row with
-          | Some start
-            when List.mem start valid_times
-                 &&
-                 match Normalize.field "values" row with
-                 | `Assoc fields ->
-                     fields <> []
-                     && List.for_all
-                          (fun (_, value) ->
-                            Option.is_some (Normalize.number value))
-                          fields
-                 | _ -> false ->
-              Some (start, start +. duration)
-          | _ -> None)
-  with Invalid_argument _ -> []
 
 let latest_revised_rows rows key =
   let index = Hashtbl.create 128 in
@@ -479,19 +482,15 @@ let intervals feed date payload =
   if feed = "generation" then generation_intervals date payload
   else pse_intervals feed payload
 
-let latest_complete_interval feed snapshots =
-  snapshots
-  |> List.filter (fun snapshot -> snapshot.identity.active)
-  |> List.concat_map (fun snapshot ->
-      List.map
-        (fun (start, finish) -> (snapshot.identity.date, start, finish))
-        (intervals feed snapshot.identity.date snapshot.payload))
+let latest_complete_interval snapshot previous =
+  let { feed; date; _ } = snapshot.identity in
+  intervals feed date snapshot.payload
   |> List.fold_left
-       (fun best ((_, _, finish) as interval) ->
+       (fun best (start, finish) ->
          match best with
          | Some (_, _, current) when current >= finish -> best
-         | _ -> Some interval)
-       None
+         | _ -> Some (date, start, finish))
+       previous
 
 let interval_json = function
   | None -> `Null
@@ -531,67 +530,170 @@ let source_snapshot_json snapshot =
             :: List.remove_assoc "endpoint" fields))
   | _ -> source_attribution_json ~endpoint feed
 
+(* A missing index is normal on first use. Never reinterpret an unreadable
+   or partially damaged index as empty: it may be the only remaining copy
+   of earlier retrieval times and attribution. *)
+let invalid_index () = failwith "Invalid archive-retention-index.json"
+
+let indexed_retrievals edition =
+  let read_group entry =
+    match
+      (Normalize.field "source" entry, Normalize.field "retrievalTimes" entry)
+    with
+    | (`Assoc _ as source), `List (_ :: _ as times) ->
+        List.map
+          (function
+            | `String time when Option.is_some (Time.parse_time time) ->
+                (time, source)
+            | _ -> invalid_index ())
+          times
+    | _ -> invalid_index ()
+  in
+  let summary = read_group edition in
+  if Normalize.field "retrievalCount" edition <> `Int (List.length summary) then
+    invalid_index ();
+  match Normalize.field "sourceHistory" edition with
+  | `Null -> summary
+  | `List groups ->
+      let entries = List.concat_map read_group groups in
+      if
+        List.sort_uniq String.compare (List.map fst entries)
+        <> List.map fst summary
+      then invalid_index ();
+      entries
+  | _ -> invalid_index ()
+
 let existing_indexed_entries directory =
   let path = Filename.concat directory "archive-retention-index.json" in
   let indexed = Hashtbl.create 128 in
-  (try
-     let index = Yojson.Safe.from_file path in
-     Normalize.list (Normalize.field "editions" index)
-     |> List.iter (fun edition ->
-         match
-           ( Normalize.string (Normalize.field "feed" edition),
-             Normalize.string (Normalize.field "date" edition),
-             Normalize.string (Normalize.field "payloadDigest" edition) )
-         with
-         | Some feed, Some date, Some digest ->
-             let times =
-               Normalize.list (Normalize.field "retrievalTimes" edition)
-               |> List.filter_map Normalize.string
-             in
-             Hashtbl.replace indexed (feed, date, digest) (edition, times)
-         | _ -> ())
-   with _ -> ());
+  let exists =
+    try
+      ignore (Unix.lstat path);
+      true
+    with Unix.Unix_error (Unix.ENOENT, _, _) -> false
+  in
+  if exists then begin
+    let index = Yojson.Safe.from_file path in
+    let entries =
+      match
+        (Normalize.field "schemaVersion" index, Normalize.field "editions" index)
+      with
+      | `Int 1, `List entries -> entries
+      | _ -> invalid_index ()
+    in
+    List.iter
+      (fun edition ->
+        match
+          ( Normalize.field "feed" edition,
+            Normalize.field "date" edition,
+            Normalize.field "payloadDigest" edition )
+        with
+        | `String feed, `String date, `String digest
+          when List.mem feed feeds
+               && Option.is_some (Time.date_parts date)
+               && String.length digest = 64 ->
+            let key = (feed, date, digest) in
+            if Hashtbl.mem indexed key then invalid_index ();
+            Hashtbl.add indexed key (edition, indexed_retrievals edition)
+        | _ -> invalid_index ())
+      entries
+  end;
   indexed
 
-let retrieval_time_opt value =
-  match Time.parse_time value with
-  | Some time -> Some (Ptime.to_float_s time)
-  | None -> None
+let retrieval_times_json times =
+  `List (List.map (fun time -> `String time) times)
 
-let retrieval_time_value value =
-  match retrieval_time_opt value with Some time -> time | None -> 0.
+let source_history retrievals =
+  let groups = Hashtbl.create 2 in
+  List.iter
+    (fun (time, source) ->
+      let times = Option.value ~default:[] (Hashtbl.find_opt groups source) in
+      Hashtbl.replace groups source (time :: times))
+    retrievals;
+  if Hashtbl.length groups = 1 then []
+  else
+    let history =
+      Hashtbl.fold
+        (fun source times entries ->
+          `Assoc
+            [
+              ("source", source);
+              ( "retrievalTimes",
+                retrieval_times_json (List.sort_uniq String.compare times) );
+            ]
+          :: entries)
+        groups []
+    in
+    [ ("sourceHistory", `List history) ]
 
-let monitor_json ~directory ~now ?(retries = []) () =
-  let snapshots = scan directory in
+let monitor_json ~is_valid ~directory ~now ?(retries = []) () =
   let indexed_entries = existing_indexed_entries directory in
-  let edition_fetched_at feed snapshot =
-    let key = (feed, snapshot.identity.date, snapshot.digest) in
-    match Hashtbl.find_opt indexed_entries key with
-    | None -> snapshot.fetched_at
-    | Some (_, times) ->
-        let first_indexed =
-          List.fold_left
-            (fun earliest time ->
-              match retrieval_time_opt time with
-              | Some value when value < earliest -> value
-              | _ -> earliest)
-            snapshot.fetched_at times
+  let latest = Hashtbl.create 4 in
+  let delays = Hashtbl.create 128 in
+  let observe_valid snapshot =
+    let { feed; date; active } = snapshot.identity in
+    if active then begin
+      let previous = Hashtbl.find_opt latest feed in
+      Option.iter
+        (Hashtbl.replace latest feed)
+        (latest_complete_interval snapshot previous)
+    end;
+    (* PSE provides publication times. Only generation delay can change
+       when the same edition is seen with an earlier retrieval timestamp. *)
+    let key = (feed, date, snapshot.digest) in
+    match Hashtbl.find_opt delays key with
+    | Some (first, _) when feed <> "generation" || first <= snapshot.fetched_at
+      ->
+        ()
+    | _ ->
+        let fetched_at =
+          match Hashtbl.find_opt indexed_entries key with
+          | Some (_, entries) when feed = "generation" ->
+              List.fold_left
+                (fun first (time, _) ->
+                  match Time.parse_utc time with
+                  | Some value -> min first value
+                  | None -> first)
+                snapshot.fetched_at entries
+          | _ -> snapshot.fetched_at
         in
-        first_indexed
+        let sample =
+          publication_delay_samples feed ~date ~fetched_at snapshot.payload
+          |> percentile 0.95
+        in
+        Hashtbl.replace delays key (fetched_at, sample)
   in
+  (* Keep readable but unusable files in disk totals only. Validation is
+     identical for every copy of a given feed, date and digest. *)
+  let validity = Hashtbl.create 128 in
+  let observe summaries snapshot =
+    let { feed; date; _ } = snapshot.identity in
+    let key = (feed, date, snapshot.digest) in
+    let valid =
+      match Hashtbl.find_opt validity key with
+      | Some valid -> valid
+      | None ->
+          let valid = is_valid ~date feed snapshot.payload in
+          Hashtbl.add validity key valid;
+          valid
+    in
+    if valid then observe_valid snapshot;
+    { snapshot with payload = valid; source = `Null } :: summaries
+  in
+  let snapshots = fold_snapshots observe [] directory in
   let feed_json feed =
     let feed_snapshots = snapshots_for feed snapshots in
     let archive, active, disk = disk_stats feed_snapshots in
     let samples =
-      feed_snapshots |> digest_groups |> List.map oldest
-      |> List.filter_map (fun snapshot ->
-          percentile 0.95
-            (publication_delay_samples feed
-               ~fetched_at:(edition_fetched_at feed snapshot)
-               snapshot.payload))
+      Hashtbl.fold
+        (fun (id, _, _) (_, sample) acc ->
+          match sample with
+          | Some value when id = feed -> value :: acc
+          | _ -> acc)
+        delays []
     in
     let warning, critical = freshness_thresholds feed samples in
-    let latest_interval = latest_complete_interval feed feed_snapshots in
+    let latest_interval = Hashtbl.find_opt latest feed in
     let age_minutes =
       match latest_interval with
       | Some (_, _, finish) -> Some ((now -. finish) /. 60.)
@@ -635,7 +737,10 @@ let monitor_json ~directory ~now ?(retries = []) () =
           ("url", `String home);
           ("note", `String note);
           ( "lastSuccessfulFetch",
-            json_time_option (latest_fetched feed_snapshots) );
+            Normalize.json_time
+              (latest_fetched
+                 (List.filter (fun snapshot -> snapshot.payload) feed_snapshots))
+          );
           ("latestCompleteInterval", interval_json latest_interval);
           ( "freshness",
             `Assoc
@@ -759,7 +864,7 @@ let copy_file source target =
 let cache_filename feed date =
   (if feed = "generation" then "generation-v2" else feed) ^ "-" ^ date ^ ".json"
 
-let restore_day ~source_directory ~target_directory ~date =
+let restore_day ~is_valid ~source_directory ~target_directory ~date =
   if Time.date_parts date = None then invalid_arg "Invalid restore date";
   if Sys.file_exists target_directory then
     if
@@ -768,34 +873,25 @@ let restore_day ~source_directory ~target_directory ~date =
     then invalid_arg "Restore target must be an empty directory"
     else ()
   else Unix.mkdir target_directory 0o750;
-  let snapshots = scan source_directory in
+  let select selected snapshot =
+    let { feed; active; _ } = snapshot.identity in
+    match List.assoc_opt feed selected with
+    | Some current
+      when (current.identity.active && not active)
+           || current.identity.active = active
+              && current.fetched_at >= snapshot.fetched_at ->
+        selected
+    | _ when is_valid ~date feed snapshot.payload ->
+        (feed, snapshot) :: List.remove_assoc feed selected
+    | _ -> selected
+  in
+  let candidates = fold_snapshots ~date select [] source_directory in
   let selected =
     List.map
       (fun feed ->
-        let candidates =
-          snapshots
-          |> List.filter (fun snapshot ->
-              snapshot.identity.feed = feed && snapshot.identity.date = date)
-        in
-        let active, archive =
-          List.partition (fun snapshot -> snapshot.identity.active) candidates
-        in
-        let choose values =
-          match values with
-          | [] -> None
-          | first :: rest ->
-              Some
-                (List.fold_left
-                   (fun best snapshot ->
-                     if snapshot.fetched_at >= best.fetched_at then snapshot
-                     else best)
-                   first rest)
-        in
-        match (choose active, choose archive) with
-        | Some snapshot, _ -> (feed, snapshot)
-        | None, Some snapshot -> (feed, snapshot)
-        | None, None ->
-            failwith ("No archived snapshot for " ^ feed ^ " on " ^ date))
+        match List.assoc_opt feed candidates with
+        | Some snapshot -> (feed, snapshot)
+        | None -> failwith ("No archived snapshot for " ^ feed ^ " on " ^ date))
       feeds
   in
   let reports =
@@ -805,6 +901,9 @@ let restore_day ~source_directory ~target_directory ~date =
           Filename.concat target_directory (cache_filename feed date)
         in
         copy_file snapshot.path target;
+        (* Raw files rely on mtime. Passing two zeroes would set both times
+           to now, so use the actual access time even for epoch retrievals. *)
+        Unix.utimes target (Unix.gettimeofday ()) snapshot.fetched_at;
         let restored =
           match read_snapshot target with
           | Some value -> value
@@ -812,14 +911,18 @@ let restore_day ~source_directory ~target_directory ~date =
         in
         let source_rows = row_count feed snapshot.payload in
         let restored_rows = row_count feed restored.payload in
+        let retrieved_at = Time.iso snapshot.fetched_at in
+        let same_time = Time.iso restored.fetched_at = retrieved_at in
         let verified =
-          restored.digest = snapshot.digest && restored_rows = source_rows
+          same_time
+          && restored.digest = snapshot.digest
+          && restored_rows = source_rows
         in
         `Assoc
           [
             ("id", `String feed);
             ("restoredFrom", `String (Filename.basename snapshot.path));
-            ("retrievedAt", `String (Time.iso snapshot.fetched_at));
+            ("retrievedAt", `String retrieved_at);
             ("payloadDigest", `String snapshot.digest);
             ("rows", `Int source_rows);
             ("restoredRows", `Int restored_rows);
@@ -832,6 +935,7 @@ let restore_day ~source_directory ~target_directory ~date =
                   ( "rawPayloadDigestMatches",
                     `Bool (restored.digest = snapshot.digest) );
                   ("rawRowCountMatches", `Bool (restored_rows = source_rows));
+                  ("retrievedAtMatches", `Bool same_time);
                 ] );
           ])
       selected
@@ -851,17 +955,18 @@ let restore_day ~source_directory ~target_directory ~date =
     ]
 
 let compact ~directory =
-  let snapshots = archived (scan directory) in
   let indexed_entries = existing_indexed_entries directory in
   let groups = Hashtbl.create 128 in
-  List.iter
-    (fun snapshot ->
-      let key =
-        (snapshot.identity.feed, snapshot.identity.date, snapshot.digest)
-      in
-      let existing = Option.value ~default:[] (Hashtbl.find_opt groups key) in
-      Hashtbl.replace groups key (snapshot :: existing))
-    snapshots;
+  fold_snapshots
+    (fun () snapshot ->
+      if not snapshot.identity.active then begin
+        let key =
+          (snapshot.identity.feed, snapshot.identity.date, snapshot.digest)
+        in
+        let existing = Option.value ~default:[] (Hashtbl.find_opt groups key) in
+        Hashtbl.replace groups key ({ snapshot with payload = () } :: existing)
+      end)
+    () directory;
   let merged_keys = Hashtbl.create 128 in
   let entries = ref [] in
   let reclaimed = ref 0 in
@@ -878,19 +983,35 @@ let compact ~directory =
       let retained = List.hd (List.rev sorted) in
       let key = (feed, date, digest) in
       Hashtbl.replace merged_keys key true;
-      let current_times =
-        List.map (fun snapshot -> precise_iso snapshot.fetched_at) sorted
-      in
-      let prior_times =
+      let indexed_path, previous =
         match Hashtbl.find_opt indexed_entries key with
-        | Some (_, times) -> times
-        | None -> []
+        | Some (edition, entries) ->
+            (Normalize.string (Normalize.field "retainedPath" edition), entries)
+        | None -> (None, [])
       in
-      let times =
-        List.sort_uniq String.compare (prior_times @ current_times)
-        |> List.sort (fun a b ->
-            Float.compare (retrieval_time_value a) (retrieval_time_value b))
+      let retrievals =
+        List.filter_map
+          (fun snapshot ->
+            let time = precise_iso snapshot.fetched_at in
+            let source = source_snapshot_json snapshot in
+            if Some (Filename.basename snapshot.path) <> indexed_path then
+              Some (time, source)
+            else begin
+              (* A filename alone cannot establish that the recorded time
+                 and source survived the previous compaction. *)
+              let legacy = precise_iso ~truncate:true snapshot.fetched_at in
+              let matches (recorded, attribution) =
+                (recorded = time || recorded = legacy)
+                && Yojson.Safe.equal attribution source
+              in
+              if not (List.exists matches previous) then invalid_index ();
+              None
+            end)
+          sorted
+        @ previous
       in
+      (* All recorded times use fixed six-digit UTC timestamps. *)
+      let times = List.sort_uniq String.compare (List.map fst retrievals) in
       List.iter
         (fun snapshot ->
           if snapshot.path <> retained.path then begin
@@ -901,17 +1022,18 @@ let compact ~directory =
         sorted;
       entries :=
         `Assoc
-          [
-            ("feed", `String feed);
-            ("date", `String date);
-            ("payloadDigest", `String digest);
-            ("retainedPath", `String (Filename.basename retained.path));
-            ("retrievalCount", `Int (List.length times));
-            ("retrievalTimes", `List (List.map (fun time -> `String time) times));
-            ("firstRetrievedAt", `String (List.hd times));
-            ("lastRetrievedAt", `String (List.hd (List.rev times)));
-            ("source", source_snapshot_json retained);
-          ]
+          ([
+             ("feed", `String feed);
+             ("date", `String date);
+             ("payloadDigest", `String digest);
+             ("retainedPath", `String (Filename.basename retained.path));
+             ("retrievalCount", `Int (List.length times));
+             ("retrievalTimes", retrieval_times_json times);
+             ("firstRetrievedAt", `String (List.hd times));
+             ("lastRetrievedAt", `String (List.hd (List.rev times)));
+             ("source", source_snapshot_json retained);
+           ]
+          @ source_history retrievals)
         :: !entries)
     groups;
   Hashtbl.iter

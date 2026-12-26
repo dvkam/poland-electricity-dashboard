@@ -27,6 +27,8 @@ jobs:
       - run: opam install ./backend --deps-only --with-test --locked --yes
       - run: opam lint backend/prad_polski.opam backend/prad_polski.opam.locked
       - run: opam exec -- dune build --root backend
+      - name: Restore and verify an archive through a read-only API
+        run: python3 -B tests/archive_drill.py
       - run: opam exec -- dune runtest --root backend
       - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v6

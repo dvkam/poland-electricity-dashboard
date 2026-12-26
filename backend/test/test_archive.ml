@@ -229,8 +229,8 @@ let () =
   with_directory (fun directory ->
       let date = "2026-10-25" in
       let path = cache_path directory "prices" date in
-      Store.save path (price_payload 10.) 1_800_000_000.100;
-      Store.save path (price_payload 10.) 1_800_000_000.200;
+      Store.save path (price_payload 10.) 1_800_000_000.;
+      Store.save path (price_payload 10.) 1_800_000_000.000001;
       ignore (Archive.compact ~directory);
       let index =
         Yojson.Safe.from_file
@@ -239,11 +239,14 @@ let () =
       let edition =
         List.hd (Normalize.list (Normalize.field "editions" index))
       in
-      check "same-second duplicate retrieval fractions stay distinct"
+      check "adjacent microseconds stay distinct in the index"
         (Normalize.field "retrievalCount" edition = `Int 2
-        && List.length
-             (Normalize.list (Normalize.field "retrievalTimes" edition))
-           = 2))
+        && Normalize.field "retrievalTimes" edition
+           = `List
+               [
+                 `String "2027-01-15T08:00:00.000000Z";
+                 `String "2027-01-15T08:00:00.000001Z";
+               ]))
 
 let () =
   with_directory (fun directory ->
@@ -380,7 +383,7 @@ let () =
         Archive.feeds;
       let target = Filename.concat backup "restore-target" in
       let report =
-        Archive.restore_day ~source_directory:backup ~target_directory:target
+        Store.restore_day ~source_directory:backup ~target_directory:target
           ~date
       in
       check "restore verifies every feed"
@@ -414,7 +417,7 @@ let () =
         | Some value -> value
         | None -> assert false
       in
-      let report = Archive.monitor_json ~directory ~now:(finish +. 600.) () in
+      let report = Store.archive_report ~directory ~now:(finish +. 600.) () in
       let price =
         Normalize.list (Normalize.field "feeds" report)
         |> List.find (fun feed -> Normalize.field "id" feed = `String "prices")
@@ -430,7 +433,7 @@ let () =
            (Normalize.field "observedPublicationDelayMinutes" price)
         = `Int 1);
       let warning_report =
-        Archive.monitor_json ~directory ~now:(finish +. 90_000.) ()
+        Store.archive_report ~directory ~now:(finish +. 90_000.) ()
       in
       let warning_price =
         Normalize.list (Normalize.field "feeds" warning_report)
@@ -448,7 +451,7 @@ let () =
 
 let () =
   with_directory (fun directory ->
-      let report = Archive.monitor_json ~directory ~now:1_800_000_000. () in
+      let report = Store.archive_report ~directory ~now:1_800_000_000. () in
       check "missing archive coverage is critical"
         (Normalize.field "status" report = `String "critical"
         && Normalize.list (Normalize.field "alerts" report) <> []
@@ -468,7 +471,7 @@ let () =
           (1_800_000_000. +. Float.of_int index)
       done;
       let finish = Option.get (Time.parse_utc "2026-10-25T19:15:00Z") in
-      let report = Archive.monitor_json ~directory ~now:(finish +. 600.) () in
+      let report = Store.archive_report ~directory ~now:(finish +. 600.) () in
       let price =
         Normalize.list (Normalize.field "feeds" report)
         |> List.find (fun feed -> Normalize.field "id" feed = `String "prices")
@@ -490,7 +493,7 @@ let () =
       Store.save path (generation_payload date) (finish +. 600.);
       Store.save path (generation_payload date) (finish +. 3000.);
       ignore (Archive.compact ~directory);
-      let report = Archive.monitor_json ~directory ~now:(finish +. 3060.) () in
+      let report = Store.archive_report ~directory ~now:(finish +. 3060.) () in
       let generation =
         Normalize.list (Normalize.field "feeds" report)
         |> List.find (fun feed ->
@@ -519,3 +522,282 @@ let () =
     | _ -> false);
   check "expired retries are omitted"
     (Store.retry_reports_from ~now [ expired ] = [])
+
+let () =
+  with_directory (fun directory ->
+      let path = cache_path directory "prices" "2026-10-25" in
+      let payload = price_payload 10. in
+      Store.save path payload 1_800_000_000.1;
+      let fields =
+        match Yojson.Safe.from_file path with
+        | `Assoc fields -> fields
+        | _ -> assert false
+      in
+      let reject name fields =
+        Yojson.Safe.to_file path (`Assoc fields);
+        check name (Store.read path = None && Archive.read_snapshot path = None)
+      in
+      reject "a damaged schema cannot be mistaken for a legacy cache"
+        (("schemaVersion", `String "2")
+        :: List.remove_assoc "schemaVersion" fields);
+      reject "served v2 cache must have a checksum"
+        (List.remove_assoc "payloadDigest" fields);
+      reject "valid readings with a mismatched checksum cannot be served"
+        (("payload", price_payload 11.) :: List.remove_assoc "payload" fields);
+      reject "invalid timestamps cannot break health reports"
+        (("fetchedAt", `Float 1e30) :: List.remove_assoc "fetchedAt" fields);
+      reject "retrievedAt must agree with fetchedAt"
+        (("retrievedAt", `String (Time.iso 1.))
+        :: List.remove_assoc "retrievedAt" fields);
+      Yojson.Safe.to_file path
+        (`Assoc [ ("fetchedAt", `Float 2.); ("payload", payload) ]);
+      check "legacy cache without a digest still works"
+        (Store.read path = Some (payload, 2.)))
+
+let () =
+  with_directory (fun directory ->
+      let path = cache_path directory "prices" "2026-10-25" in
+      let index_path =
+        Filename.concat directory "archive-retention-index.json"
+      in
+      let save endpoint fetched =
+        Store.save ~endpoint path (price_payload 10.) fetched
+      in
+      let compact () = ignore (Archive.compact ~directory) in
+      save "original" 1.;
+      save "revised" 2.;
+      compact ();
+      save "original" 3.;
+      compact ();
+      compact ();
+      let index = Yojson.Safe.from_file index_path in
+      let edition =
+        List.hd (Normalize.list (Normalize.field "editions" index))
+      in
+      let times endpoint =
+        Normalize.list (Normalize.field "sourceHistory" edition)
+        |> List.find (fun item ->
+            Normalize.field "endpoint" (Normalize.field "source" item)
+            = `String endpoint)
+        |> Normalize.field "retrievalTimes"
+      in
+      let time t = `String (Archive.precise_iso t) in
+      check "changed attribution survives repeated compaction"
+        (times "original" = `List [ time 1.; time 3. ]
+        && times "revised" = `List [ time 2. ]);
+      save "revised" 4.;
+      let damaged =
+        `Assoc
+          [ ("schemaVersion", `Int 1); ("editions", `List [ edition; `Null ]) ]
+      in
+      Yojson.Safe.to_file index_path damaged;
+      check "invalid index blocks compaction"
+        (try
+           compact ();
+           false
+         with Failure _ -> true);
+      check "invalid index and unindexed snapshots remain untouched"
+        (Yojson.Safe.from_file index_path = damaged
+        && List.length (Archive.archived (Archive.scan directory)) = 2))
+
+let () =
+  let date = "2026-10-25" in
+  let first, _ = Option.get (Time.bounds date) in
+  let samples fetched_at payload =
+    Archive.publication_delay_samples "generation" ~date ~fetched_at payload
+  in
+  let payload = generation_payload date in
+  check "incomplete rows are not publication delay evidence"
+    (samples (first +. 1200.) (generation_payload ~null_measurement:true date)
+    = []);
+  check "future generation rows are not evidence of instant publication"
+    (samples first payload = []);
+  check "a retrieval more than a day after the interval is a backfill"
+    (samples (first +. 900. +. 86401.) payload = [])
+
+let () =
+  with_directory (fun backup ->
+      let date = "2026-10-25" in
+      let fetched_at feed = if feed = "prices" then 0. else 10. in
+      List.iter
+        (fun feed ->
+          let path = cache_path backup feed date ^ ".legacy.json" in
+          Yojson.Safe.to_file path (valid_payload feed date);
+          Unix.utimes path 1. (fetched_at feed))
+        Archive.feeds;
+      let target = Filename.concat backup "restored" in
+      let report =
+        Store.restore_day ~source_directory:backup ~target_directory:target
+          ~date
+      in
+      check "raw restore verifies the retrieval time as well as payload"
+        (Normalize.field "verified" report = `Bool true
+        && List.for_all
+             (fun feed ->
+               Normalize.field "retrievedAtMatches"
+                 (Normalize.field "comparison" feed)
+               = `Bool true)
+             (Normalize.list (Normalize.field "feeds" report)));
+      List.iter
+        (fun feed ->
+          check
+            "legacy raw files retain their retrieval time in the live reader"
+            (Store.read (cache_path target feed date)
+            = Some (valid_payload feed date, fetched_at feed)))
+        Archive.feeds;
+      let health =
+        Store.archive_report ~directory:target ~now:1_800_000_000. ()
+      in
+      let prices =
+        Normalize.list (Normalize.field "feeds" health)
+        |> List.find (fun feed -> Normalize.field "id" feed = `String "prices")
+      in
+      check "an epoch timestamp is distinct from never fetched"
+        (Normalize.field "lastSuccessfulFetch" prices
+        = `String "1970-01-01T00:00:00Z"))
+
+let () =
+  with_directory (fun backup ->
+      let date = "2026-10-25" in
+      List.iter
+        (fun feed ->
+          Store.save (cache_path backup feed date) (valid_payload feed date) 10.)
+        Archive.feeds;
+      let path = cache_path backup "prices" date in
+      Store.save path (price_payload 42.) 20.;
+      Store.save path (price_payload 43.) 30.;
+      let corrupt snapshot =
+        match Yojson.Safe.from_file snapshot.Archive.path with
+        | `Assoc fields ->
+            Yojson.Safe.to_file snapshot.path
+              (`Assoc (List.remove_assoc "payloadDigest" fields))
+        | _ -> assert false
+      in
+      Archive.scan backup
+      |> List.filter (fun snapshot -> snapshot.Archive.fetched_at = 30.)
+      |> List.iter corrupt;
+      let target = Filename.concat backup "restored" in
+      ignore
+        (Store.restore_day ~source_directory:backup ~target_directory:target
+           ~date);
+      check
+        "corrupt active and newest archived envelopes fall back to the last \
+         intact edition"
+        (Store.read (cache_path target "prices" date)
+        = Some (price_payload 42., 20.));
+      check "restore refuses to overwrite a populated directory"
+        (try
+           ignore
+             (Store.restore_day ~source_directory:backup
+                ~target_directory:target ~date);
+           false
+         with Invalid_argument _ -> true))
+
+let () =
+  with_directory (fun backup ->
+      let date = "2026-10-25" in
+      List.iter
+        (fun feed ->
+          Store.save (cache_path backup feed date) (valid_payload feed date) 10.)
+        Archive.feeds;
+      (* The digest is valid, but the payload belongs to a different day. *)
+      let row = price_row (`Int 40) "2027-10-25 19:20:00" in
+      let wrong_day =
+        match row with
+        | `Assoc fields ->
+            `Assoc
+              (("dtime_utc", `String "2027-10-25 19:15")
+              :: List.remove_assoc "dtime_utc" fields)
+        | _ -> assert false
+      in
+      Store.save
+        (cache_path backup "prices" date)
+        (`Assoc [ ("value", `List [ wrong_day ]) ])
+        20.;
+      let report =
+        Store.archive_report ~directory:backup ~now:1_800_000_000. ()
+      in
+      let prices =
+        Normalize.list (Normalize.field "feeds" report)
+        |> List.find (fun feed -> Normalize.field "id" feed = `String "prices")
+      in
+      check
+        "invalid active rows cannot signal freshness or supply delay evidence"
+        (Normalize.field "latestCompleteInterval" prices = `Null
+        && Normalize.field "lastSuccessfulFetch" prices = `String (Time.iso 10.)
+        && Normalize.field "editionCount"
+             (Normalize.field "observedPublicationDelayMinutes" prices)
+           = `Int 1
+        && Normalize.field "snapshotCount" (Normalize.field "disk" prices)
+           = `Int 2);
+      let target = Filename.concat backup "restored" in
+      ignore
+        (Store.restore_day ~source_directory:backup ~target_directory:target
+           ~date);
+      check "restore falls back to the newest edition accepted by the service"
+        (Store.read (cache_path target "prices" date)
+        = Some (price_payload 10., 10.)))
+
+let () =
+  with_directory (fun directory ->
+      let path = cache_path directory "prices" "2026-10-25" in
+      let index_path =
+        Filename.concat directory "archive-retention-index.json"
+      in
+      let save = Store.save ~endpoint:"original" path (price_payload 10.) in
+      save 1_800_000_000.1;
+      ignore (Archive.compact ~directory);
+      save 1_800_000_060.;
+      let entry =
+        Yojson.Safe.from_file index_path
+        |> Normalize.field "editions" |> Normalize.list |> List.hd
+      in
+      let write_index time source =
+        let fields =
+          match entry with `Assoc fields -> fields | _ -> assert false
+        in
+        let edition =
+          `Assoc
+            (List.map
+               (function
+                 | "retrievalTimes", _ ->
+                     ("retrievalTimes", `List [ `String time ])
+                 | (("firstRetrievedAt" | "lastRetrievedAt") as key), _ ->
+                     (key, `String time)
+                 | "source", _ -> ("source", source)
+                 | field -> field)
+               fields)
+        in
+        let index =
+          `Assoc [ ("schemaVersion", `Int 1); ("editions", `List [ edition ]) ]
+        in
+        Yojson.Safe.to_file index_path index;
+        index
+      in
+      let reject time source =
+        let index = write_index time source in
+        check "a retained filename alone cannot authorize deleting a snapshot"
+          (try
+             ignore (Archive.compact ~directory);
+             false
+           with Failure _ -> true);
+        check
+          "mismatched retrieval history leaves both snapshots and index intact"
+          (Yojson.Safe.from_file index_path = index
+          && List.length (Archive.archived (Archive.scan directory)) = 2)
+      in
+      let source = Normalize.field "source" entry in
+      reject "2027-01-15T08:00:01.100000Z" source;
+      reject "2027-01-15T08:00:00.100000Z"
+        (`Assoc [ ("endpoint", `String "unrelated") ]);
+      let truncated = "2027-01-15T08:00:00.099999Z" in
+      ignore (write_index truncated source);
+      ignore (Archive.compact ~directory);
+      let times =
+        Yojson.Safe.from_file index_path
+        |> Normalize.field "editions" |> Normalize.list |> List.hd
+        |> Normalize.field "retrievalTimes"
+      in
+      check "legacy truncated retrieval stays indexed exactly once"
+        (times
+        = `List [ `String truncated; `String "2027-01-15T08:01:00.000000Z" ]))

@@ -169,6 +169,16 @@ let require_displayed_section id payload =
         (Source_error "Raport PSE nie zawiera danych o wyświetlanych granicach.")
   end
 
+let valid_payload ~date id payload =
+  try
+    validate ~date id payload;
+    require_displayed_section id payload;
+    true
+  with Source_error _ | Invalid_argument _ -> false
+
+let archive_report = Archive.monitor_json ~is_valid:valid_payload
+let restore_day = Archive.restore_day ~is_valid:valid_payload
+
 let persist persist_fn payload fetched_at =
   try
     persist_fn payload fetched_at;
@@ -257,12 +267,9 @@ let rec paginated ~fetch ~date ~id ?(remaining = 20) url =
   | _ -> Lwt.fail_with "Niepełna odpowiedź źródła"
 
 let read path =
-  try
-    let envelope = Yojson.Safe.from_file path in
-    match Normalize.number (Normalize.field "fetchedAt" envelope) with
-    | Some fetched -> Some (Normalize.field "payload" envelope, fetched)
-    | None -> None
-  with _ -> None
+  Option.map
+    (fun (payload, fetched_at, _, _, _) -> (payload, fetched_at))
+    (Archive.read_file path)
 
 let save ?(endpoint = "") path payload fetched =
   let source =
@@ -336,9 +343,7 @@ let get_using state ~directory ~fetch ~date ~id ~url =
   | None -> (
       let previous =
         Option.bind (read path) (fun (payload, t) ->
-            try
-              validate ~date id payload;
-              require_displayed_section id payload;
+            if valid_payload ~date id payload then
               Some
                 {
                   payload;
@@ -349,7 +354,7 @@ let get_using state ~directory ~fetch ~date ~id ~url =
                   url;
                   id;
                 }
-            with Source_error _ -> None)
+            else None)
       in
       let now = state.now () in
       let fallback reason =
@@ -458,7 +463,7 @@ let monitor_json () =
   let now = Unix.gettimeofday () in
   let retries = retry_reports () in
   Lwt_preemptive.detach
-    (fun () -> Archive.monitor_json ~directory ~now ~retries ())
+    (fun () -> archive_report ~directory ~now ~retries ())
     ()
 
 let source_json resource =

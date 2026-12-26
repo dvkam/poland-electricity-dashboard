@@ -8,14 +8,14 @@ let () =
   try
     match Array.to_list Sys.argv with
     | [ _; "report"; directory ] ->
-        Grid.Archive.monitor_json ~directory ~now:(Unix.gettimeofday ()) ()
+        Grid.Store.archive_report ~directory ~now:(Unix.gettimeofday ()) ()
         |> Yojson.Safe.pretty_to_channel stdout
     | [ _; "compact"; directory ] ->
         Grid.Archive.compact ~directory |> Yojson.Safe.pretty_to_channel stdout
     | [ _; "restore"; backup; target; date ] ->
         let started = Unix.gettimeofday () in
         let report =
-          Grid.Archive.restore_day ~source_directory:backup
+          Grid.Store.restore_day ~source_directory:backup
             ~target_directory:target ~date
         in
         List.iter
