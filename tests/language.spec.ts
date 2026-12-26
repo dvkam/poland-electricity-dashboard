@@ -19,7 +19,7 @@ test("Polish browsers start in Polish and remember a switch to English", async (
   await page.goto("/");
   await expect(page.locator("h1")).toHaveText("Energia elektryczna w Polsce");
   await expect(page.locator("html")).toHaveAttribute("lang", "pl");
-  await page.getByRole("button", { name: "Switch to English" }).click();
+  await page.getByRole("button", { name: "EN · Switch to English" }).click();
   await expect(page.locator("html")).toHaveAttribute("lang", "en");
   await page.reload();
   await expect(page.locator("h1")).toHaveText("Electricity in Poland");
@@ -52,7 +52,7 @@ test.describe("international audience", () => {
     const previous = await page.evaluate(() => window.dashboard.getState());
     const before = requests;
     const link = page.url();
-    await page.getByRole("button", { name: "Przełącz na polski" }).click();
+    await page.getByRole("button", { name: "PL · Przełącz na polski" }).click();
     await expect(page.locator("html")).toHaveAttribute("lang", "pl");
     await expect(page.locator(".stats-grid")).toContainText("19,00");
     await expect(page.locator(".tariff-explanation")).toContainText("Jedna stawka");

@@ -513,7 +513,7 @@ function Dashboard({
             className="language-toggle"
             data-command="language.set"
             lang={t("en", "pl")}
-            aria-label={t("Switch to English", "Przełącz na polski")}
+            aria-label={t("EN · Switch to English", "PL · Przełącz na polski")}
             onClick={() =>
               dispatch({ type: "language.set", language: language === "pl" ? "en" : "pl" })
             }

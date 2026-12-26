@@ -1526,6 +1526,9 @@ h2 {
     height: 24px;
     border-radius: 6px;
   }
+  .currency-icon:lang(en) {
+    font-size: 11px;
+  }
   .stat-icon svg {
     width: 15px;
   }
