@@ -332,6 +332,7 @@ type flight = { result : resource Lwt.t; stale : resource option }
 type refresh_state = {
   allow_chart : bool;
   flights : (string, flight) Hashtbl.t;
+  chart_retries : (string, float) Hashtbl.t;
   mutable failures : (string * (float * string)) list;
   now : unit -> float;
   timeout : float;
@@ -339,7 +340,14 @@ type refresh_state = {
 
 let refresh_state ?(allow_chart = false) ?(now = Unix.gettimeofday)
     ?(timeout = 40.) () =
-  { allow_chart; flights = Hashtbl.create 16; failures = []; now; timeout }
+  {
+    allow_chart;
+    flights = Hashtbl.create 16;
+    chart_retries = Hashtbl.create 4;
+    failures = [];
+    now;
+    timeout;
+  }
 
 let serve_flight flight =
   match (flight.stale, Lwt.state flight.result) with
@@ -351,7 +359,43 @@ let actual_url ~date ~id ~url payload =
   | "generation", `List _ -> Power_chart.endpoint date
   | _ -> url
 
-let fetch_feed ~allow_chart ~fetch ~date ~id ~url previous =
+(* One monthly chart can serve multiple day caches. A Retry-After for its URL
+   applies to all of them, but never to the separate daily API. *)
+let chart_retry state url =
+  Option.value ~default:0. (Hashtbl.find_opt state.chart_retries url)
+
+let fetch_chart state ~fetch ~date ~status previous =
+  let failure = Gateway_error status in
+  let backup = Power_chart.endpoint date in
+  if chart_retry state backup > state.now () then Lwt.fail failure
+  else (
+    Hashtbl.remove state.chart_retries backup;
+    prerr_endline
+      (Printf.sprintf "Energy-Charts API HTTP %d. Checking %s" status backup);
+    Lwt.catch
+      (fun () ->
+        fetch backup >|= fun payload ->
+        (match payload with `List _ -> () | _ -> raise failure);
+        validate ~date "generation" payload;
+        if
+          not
+            (Power_chart.usable ~date
+               ~previous:(Option.map (fun old -> old.payload) previous)
+               payload)
+        then raise failure;
+        payload)
+      (function
+        | Lwt.Canceled -> Lwt.fail Lwt.Canceled
+        | Retry_after (_, until) ->
+            let deadline = max (state.now () +. 1.) until in
+            Hashtbl.replace state.chart_retries backup
+              (max (chart_retry state backup) deadline);
+            Lwt.fail failure
+        | exn ->
+            prerr_endline ("Chart unavailable: " ^ Printexc.to_string exn);
+            Lwt.fail failure))
+
+let fetch_feed state ~fetch ~date ~id ~url previous =
   if id <> "generation" then paginated ~fetch ~date ~id url
   else
     Lwt.catch
@@ -361,31 +405,16 @@ let fetch_feed ~allow_chart ~fetch ~date ~id ~url previous =
         | `List _ -> raise (Source_error "Nieznany format danych API.")
         | _ -> ());
         validate ~date id payload;
+        (match previous with
+        | Some { payload = `List _ as chart; _ }
+          when not (Power_chart.usable ~date ~previous:(Some chart) payload) ->
+            raise
+              (Source_error "API nie zwróciło wszystkich zapisanych pomiarów.")
+        | _ -> ());
         payload)
       (function
-        | Gateway_error status as failure when allow_chart ->
-            let backup = Power_chart.endpoint date in
-            prerr_endline
-              (Printf.sprintf "Energy-Charts API HTTP %d. Checking %s" status
-                 backup);
-            Lwt.catch
-              (fun () ->
-                fetch backup >|= fun payload ->
-                (match payload with `List _ -> () | _ -> raise failure);
-                validate ~date id payload;
-                if
-                  not
-                    (Power_chart.usable ~date
-                       ~previous:(Option.map (fun old -> old.payload) previous)
-                       payload)
-                then raise failure;
-                payload)
-              (function
-                | (Lwt.Canceled | Retry_after _) as exn -> Lwt.fail exn
-                | exn ->
-                    prerr_endline
-                      ("Chart unavailable: " ^ Printexc.to_string exn);
-                    Lwt.fail failure)
+        | Gateway_error status when state.allow_chart ->
+            fetch_chart state ~fetch ~date ~status previous
         | exn -> Lwt.fail exn)
 
 let get_using state ~directory ~fetch ~date ~id ~url =
@@ -443,8 +472,7 @@ let get_using state ~directory ~fetch ~date ~id ~url =
             Lwt.catch
               (fun () ->
                 Lwt_unix.with_timeout state.timeout (fun () ->
-                    fetch_feed ~allow_chart:state.allow_chart ~fetch ~date ~id
-                      ~url previous)
+                    fetch_feed state ~fetch ~date ~id ~url previous)
                 >|= fun payload ->
                 let url = actual_url ~date ~id ~url payload in
                 require_displayed_section id payload;

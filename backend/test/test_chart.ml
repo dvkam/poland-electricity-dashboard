@@ -130,21 +130,26 @@ let () =
       let now = ref (start +. 7200.) in
       let fetches = ref [] in
       let primary = ref (Error (Store.Gateway_error 503)) in
+      let chart_result = ref (Ok raw) in
       let fetch url =
         fetches := url :: !fetches;
-        if url = backup then Lwt.return raw
-        else (
-          assert (url = api);
-          match !primary with Ok v -> Lwt.return v | Error exn -> Lwt.fail exn)
-      in
-      let read enabled =
-        let state =
-          Store.refresh_state ~allow_chart:enabled ~now:(fun () -> !now) ()
+        let response =
+          if url = backup then !chart_result
+          else (
+            assert (url = api);
+            !primary)
         in
+        match response with Ok v -> Lwt.return v | Error exn -> Lwt.fail exn
+      in
+      let new_state allow_chart =
+        Store.refresh_state ~allow_chart ~now:(fun () -> !now) ()
+      in
+      let get state =
         Lwt_main.run
           (Store.get_using state ~directory ~fetch ~date ~id:"generation"
              ~url:api)
       in
+      let read enabled = get (new_state enabled) in
       assert ((read false).error <> None && !fetches = [ api ]);
       primary := Error (Store.Retry_after (503, !now +. 600.));
       assert ((read true).error <> None && !fetches = [ api; api ]);
@@ -181,8 +186,76 @@ let () =
       Unix.putenv "ARCHIVE_READ_ONLY" "0";
       assert ((read false).payload = `Null);
       now := !now +. 301.;
-      primary := Ok (Power_chart.day ~date raw);
-      let recovered = read true in
+      let full = Power_chart.day ~date raw in
+      let shorter =
+        match full with
+        | `Assoc fields ->
+            `Assoc
+              (("data", `List [ List.hd (list (field "data" full)) ])
+              :: List.remove_assoc "data" fields)
+        | _ -> assert false
+      in
+      let state = new_state true in
+      List.iter
+        (fun response ->
+          assert (Store.valid_payload ~date "generation" response);
+          primary := Ok response;
+          let stale = get state in
+          assert (
+            stale.cached && stale.error <> None && stale.url = backup
+            && stale.payload = raw
+            && stale.fetched_at = result.fetched_at);
+          assert (
+            Yojson.Safe.from_file
+              (Store.cache_path ~directory ~date "generation")
+            = saved);
+          now := !now +. 31.)
+        [ shorter; Power_chart.day ~date partial ];
+      primary := Ok full;
+      let recovered = get state in
       assert (
         recovered.url = api && (not recovered.cached) && recovered.error = None);
-      assert ((read true).url = api))
+      assert ((read true).url = api);
+      (* A throttled chart must not postpone retries of the primary API. *)
+      now := !now +. 301.;
+      let until = !now +. 3600. in
+      primary := Error (Store.Gateway_error 503);
+      chart_result := Error (Store.Retry_after (429, until));
+      fetches := [];
+      assert ((get state).error <> None && !fetches = [ backup; api ]);
+      assert ((get state).error <> None && !fetches = [ backup; api ]);
+      (* A second date in this month shares the same chart URL. *)
+      let other = "2026-10-02" in
+      let other_api = Archive.endpoint ~date:other "generation" in
+      let other_fetches = ref [] in
+      let other_fetch url =
+        other_fetches := url :: !other_fetches;
+        Lwt.fail (Store.Gateway_error 503)
+      in
+      let absent =
+        Lwt_main.run
+          (Store.get_using state ~directory ~fetch:other_fetch ~date:other
+             ~id:"generation" ~url:other_api)
+      in
+      assert (
+        absent.payload = `Null && absent.error <> None
+        && !other_fetches = [ other_api ]);
+      now := !now +. 31.;
+      assert ((get state).error <> None && !fetches = [ api; backup; api ]);
+      now := !now +. 31.;
+      primary := Ok full;
+      let fresh = get state in
+      assert (
+        fresh.url = api && (not fresh.cached) && fresh.error = None
+        && !fetches = [ api; api; backup; api ]);
+      primary := Error (Store.Gateway_error 503);
+      chart_result := Ok raw;
+      fetches := [];
+      now := !now +. 301.;
+      assert ((get state).error <> None && !fetches = [ api ]);
+      now := until;
+      assert ((get state).url = backup && !fetches = [ backup; api; api ]);
+      (* A fresh chart cache must not affect API-only mode. *)
+      primary := Ok shorter;
+      let disabled = get (Store.refresh_state ~now:(fun () -> !now) ()) in
+      assert (disabled.url = api && disabled.payload = shorter))
