@@ -27,7 +27,7 @@ const borderDirectionLabels: Record<FlowDirection, string> = {
   missing: "Brak danych",
   import: "Import",
   export: "Eksport",
-  balanced: "Zbilansowany",
+  balanced: "Równowaga",
 };
 const countries = [
   { code: "SE", name: "Szwecja", x: 128, y: 45 },
@@ -51,10 +51,7 @@ export function FlowMap({
   return (
     <section className="panel flow-panel" aria-labelledby="flow-heading">
       <div className="panel-heading">
-        <div>
-          <span className="eyebrow">POŁĄCZENI Z EUROPĄ</span>
-          <h2 id="flow-heading">Przez nasze granice</h2>
-        </div>
+        <h2 id="flow-heading">Przepływy na granicach</h2>
         <button
           className="icon-button"
           type="button"
@@ -80,7 +77,7 @@ export function FlowMap({
         className="flow-map"
         viewBox="0 0 480 295"
         role="img"
-        aria-label="Schemat fizycznych przepływów między Polską i sześcioma sąsiadami"
+        aria-label="Przepływy fizyczne między Polską a sześcioma krajami. Szczegóły w tabeli poniżej."
       >
         <defs>
           <pattern id="map-dots" width="14" height="14" patternUnits="userSpaceOnUse">
@@ -210,7 +207,7 @@ export function FlowMap({
         </table>
       </Disclosure>
       <p className="chart-footnote">
-        Przepływy fizyczne, nie umowy handlowe. Schemat połączeń; brak odczytu nie oznacza zera.
+        Strzałki pokazują kierunek fizycznego przepływu netto. Kreska oznacza brak odczytu.
       </p>
     </section>
   );

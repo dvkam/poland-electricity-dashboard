@@ -81,13 +81,11 @@ export const DailySummary = memo(function DailySummary({
           <span className="story-icon solar">
             <Sun size={20} />
           </span>
-          <span className="story-kicker">SŁONECZNE MAKSIMUM</span>
+          <span className="story-kicker">Najwyższa średnia moc fotowoltaiki</span>
           <h3>
-            {summary.peak === null
-              ? "Brak pomiarów PV"
-              : numberLabel(mwToGw(summary.peak), 2) + " GW ze słońca"}
+            {summary.peak === null ? "Brak pomiarów" : numberLabel(mwToGw(summary.peak), 2) + " GW"}
           </h3>
-          <p>Najwyższa średnia moc PV. Zakończone pomiary obejmują {time(summary.solarCount)}</p>
+          {summary.peak !== null && <p>Zakończone pomiary obejmują {time(summary.solarCount)}</p>}
           <IntervalLinks
             items={summary.peaks}
             title="Przedziały z maksimum"
@@ -101,19 +99,18 @@ export const DailySummary = memo(function DailySummary({
           <span className="story-icon green">
             <Leaf size={20} />
           </span>
-          <span className="story-kicker">UDZIAŁ ODNAWIALNYCH</span>
+          <span className="story-kicker">Udział OZE w produkcji</span>
           <h3>
             {summary.share === null
-              ? "Brak danych do obliczenia udziału"
-              : numberLabel(summary.share, 1) + "% z OZE"}
+              ? "Brak danych do obliczeń"
+              : numberLabel(summary.share, 1) + "%"}
           </h3>
-          <p>
-            Szacunek ważony energią z produkcji bez rozładowania magazynów. Uwzględniono{" "}
-            {time(summary.renewableCount)}
-          </p>
+          {summary.share !== null && (
+            <p>Szacunek bez energii z magazynów. Dane obejmują {time(summary.renewableCount)}</p>
+          )}
           <IntervalLinks
             items={summary.contributors}
-            title="Pomiary w obliczeniu"
+            title="Uwzględnione pomiary"
             id="renewables"
             focus="timeline"
             ui={ui}
@@ -124,11 +121,11 @@ export const DailySummary = memo(function DailySummary({
           <span className="story-icon rose">
             <Zap size={20} />
           </span>
-          <span className="story-kicker">MINIMUM RYNKOWE</span>
+          <span className="story-kicker">Najniższa RCE</span>
           <h3>
             {summary.minimum === null ? "Brak cen" : numberLabel(summary.minimum, 2) + " zł/MWh"}
           </h3>
-          <p>Najniższa opublikowana cena RCE. Ceny obejmują {time(summary.priceCount)}</p>
+          {summary.minimum !== null && <p>Opublikowane ceny obejmują {time(summary.priceCount)}</p>}
           <IntervalLinks
             items={summary.minima}
             title="Przedziały z minimum"
@@ -142,7 +139,7 @@ export const DailySummary = memo(function DailySummary({
       <Disclosure
         id="coverage"
         variant="summary-coverage"
-        label="Dostępność danych w ciągu dnia"
+        label="Dostępność danych"
         ui={ui}
         dispatch={dispatch}
       >
@@ -151,10 +148,10 @@ export const DailySummary = memo(function DailySummary({
             <section className="coverage-feed" key={feed.name}>
               <h3>{feed.name}</h3>
               <strong>{time(feed.count)}</strong>
-              {feed.latest && <p>Ostatni dostępny przedział: {intervalLabel(feed.latest)}</p>}
+              {feed.latest && <p>Ostatni odczyt · {intervalLabel(feed.latest)}</p>}
               {feed.gaps.length > 0 && (
                 <>
-                  <p>Bez odczytu</p>
+                  <p>Brak danych</p>
                   <ul>
                     {feed.gaps.map((gap) => (
                       <li key={gap.start}>{intervalLabel(gap)}</li>

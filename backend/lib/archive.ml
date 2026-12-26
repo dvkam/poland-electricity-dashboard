@@ -15,28 +15,24 @@ let feeds = [ "generation"; "flows"; "prices"; "guidance" ]
 let source_metadata = function
   | "generation" ->
       ( "Energy-Charts · Fraunhofer ISE",
-        "Produkcja publiczna i zapotrzebowanie, według danych ENTSO-E. Nie \
-         przedstawia miksu energii zużywanej w konkretnym domu. Magazyny \
-         pokazujemy oddzielnie od OZE.",
+        "Publiczna produkcja netto i zapotrzebowanie według ENTSO-E. Magazyny \
+         energii pokazujemy oddzielnie od źródeł odnawialnych.",
         "https://www.energy-charts.info/" )
   | "flows" ->
       ( "PSE · przepływy fizyczne",
-        "Przepływy na sześciu przekrojach. Sumujemy dodatni kierunek do Polski \
-         i ujemny kierunek z Polski dla każdego przekroju. Strzałka \
-         przedstawia wynik netto. Znacznik raportu wyznacza koniec kwadransa; \
-         przeliczamy go na przedział.",
+        "Dla każdej granicy od mocy importowanej do Polski odejmujemy moc \
+         eksportowaną. Wynik dodatni oznacza import netto, ujemny oznacza \
+         eksport netto.",
         "https://raporty.pse.pl/report/przeplywy-mocy" )
   | "prices" ->
       ( "PSE · Rynkowa Cena Energii",
-        "RCE w PLN/MWh. To wskaźnik rynkowy, a nie pełna cena na rachunku ani \
-         uniwersalny indeks każdej umowy dynamicznej. Bez doliczonych opłat i \
-         podatków.",
+        "RCE w zł/MWh nie obejmuje dystrybucji, innych opłat ani podatków. \
+         Umowa z ceną dynamiczną może opierać się na innym indeksie.",
         "https://raporty.pse.pl/report/rce-pln" )
   | _ ->
       ( "PSE · Energetyczny Kompas",
-        "Oficjalna prognoza zalecanego korzystania z energii. Wykorzystujemy \
-         wyłącznie aktywną wersję publikacji; okres obowiązywania wynosi \
-         godzinę.",
+        "PSE podają zalecenia na każdą godzinę. Pokazujemy aktywną wersję \
+         prognozy. Zalecenie nie gwarantuje oszczędności.",
         "https://www.energetycznykompas.pl/" )
 
 let endpoint ~date feed =

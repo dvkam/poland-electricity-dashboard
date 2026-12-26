@@ -103,7 +103,9 @@ for (const outcome of ["fresh", "failed"] as const) {
       "/?" + new URLSearchParams({ date: pending.date, start: pending.points[13]!.start });
     await page.goto(outcome === "fresh" ? linkedReading : "/");
     await expect(page.locator(".stats-grid")).toBeVisible();
-    await expect(page.getByRole("status").filter({ hasText: "zgłasza problem" })).toHaveCount(0);
+    await expect(
+      page.getByRole("status").filter({ hasText: "Błąd pobierania lub zapisu danych" }),
+    ).toHaveCount(0);
     const slider = page.getByRole("slider", { name: "Wybierz kwadrans", exact: true });
     if (outcome === "failed") await slider.fill("13");
     await expect(slider).toHaveValue("13");
@@ -114,7 +116,9 @@ for (const outcome of ["fresh", "failed"] as const) {
     expect(followups).toBe(1);
     release.resolve();
     if (outcome === "failed") {
-      await expect(page.getByRole("status").filter({ hasText: "zgłasza problem" })).toBeVisible();
+      await expect(
+        page.getByRole("status").filter({ hasText: "Błąd pobierania lub zapisu danych" }),
+      ).toBeVisible();
     } else {
       await expect(page.locator(".stats-grid")).toContainText("87");
     }
@@ -168,4 +172,27 @@ test("a failed preload is handled before React starts and can be retried", async
   offline = false;
   await page.getByRole("button", { name: "Spróbuj ponownie" }).click();
   await expect(page.locator(".stats-grid")).toBeVisible();
+});
+
+test("failed poll after a pending refresh shows the actual retry interval", async ({ page }) => {
+  const day = fixtureDay();
+  Object.assign(day.sources[0]!, { cached: true, revalidating: true });
+  let calls = 0;
+  let offline = false;
+  await page.route("**/api/v1/day?*", (route) => {
+    calls++;
+    return offline ? route.fulfill({ status: 503 }) : route.fulfill({ json: day });
+  });
+  await page.goto("/");
+  const refresh = page.locator('[data-command="day.refresh"]');
+  await expect(refresh).toContainText("5 s");
+  offline = true;
+  await page.clock.fastForward(5_100);
+  await expect(page.getByRole("alert")).toBeVisible();
+  await expect(refresh).toContainText("5 min");
+  const failed = calls;
+  await page.clock.fastForward(10_000);
+  expect(calls).toBe(failed);
+  await page.clock.fastForward(290_100);
+  await expect.poll(() => calls).toBeGreaterThan(failed);
 });

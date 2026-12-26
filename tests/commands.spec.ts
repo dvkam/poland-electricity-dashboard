@@ -75,7 +75,7 @@ test("date controls, refresh, and retry use the same loading path", async ({ pag
     if (machine) await drive(page, { type: "day.refresh" });
     else await byCommand(page, "day.refresh").click();
     expect((await refresh).status()).toBe(503);
-    await expect(page.getByRole("alert")).toContainText("Nie udało się odświeżyć");
+    await expect(page.getByRole("alert")).toContainText("Pokazujemy poprzednie dane z tego dnia.");
     await expect(slider).toBeVisible();
     const retry = request();
     if (machine) await drive(page, { type: "day.retry" });
@@ -128,7 +128,7 @@ test("previous day uses the displayed date before the dashboard clock ticks at m
 
 test("keyboard, chart pointers and summary links share the selected quarter", async ({ page }) => {
   const slider = timelineSlider(page);
-  const priceSlider = page.getByRole("slider", { name: "Kwadrans ceny RCE" });
+  const priceSlider = page.getByRole("slider", { name: "Kwadrans na wykresie RCE" });
   for (const control of [slider, priceSlider]) {
     await drive(page, { type: "interval.select", index: 51 });
     await control.press("ArrowRight");
@@ -161,7 +161,7 @@ test("keyboard, chart pointers and summary links share the selected quarter", as
 
   for (const [id, label, index, focus, target] of [
     ["solar", /Przedziały z maksimum/, 0, "timeline", slider],
-    ["renewables", /Pomiary w obliczeniu/, 0, "timeline", slider],
+    ["renewables", /Uwzględnione pomiary/, 0, "timeline", slider],
     ["prices", /Przedziały z minimum/, 10, "price", page.locator("#price-heading")],
   ] as const) {
     const list = page.locator(".summary-intervals").filter({ hasText: label });
