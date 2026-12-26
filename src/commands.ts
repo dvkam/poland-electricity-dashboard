@@ -21,6 +21,7 @@ export const commandSchema = z.discriminatedUnion("type", [
     focus: z.optional(z.enum(["timeline", "price"])),
   }),
   command("interval.preview", { index: z.int().check(z.nonnegative()) }),
+  command("interval.cancel", {}),
   command("interval.latest", {}),
   command("interval.share", {}),
   command("timeline.view", { view: z.enum(["mix", "demand"]) }),
@@ -52,7 +53,7 @@ export function homeHref() {
 export type CommandResult = { ok: true } | { ok: false; error: string };
 export type Dispatch = (
   command: Command,
-  options?: { origin?: TriggerPoint; trigger?: HTMLButtonElement },
+  options?: { origin?: TriggerPoint; trigger?: HTMLButtonElement; onPreviewEnd?: () => void },
 ) => CommandResult;
 
 export type EvidenceRequest =

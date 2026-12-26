@@ -283,7 +283,7 @@ export function App() {
             return { ok: false, error: "Quarter is outside the loaded day" };
           }
           if (action.type === "interval.preview") {
-            setPreview({ date, start: target.start });
+            setPreview({ date, start: target.start }, options?.onPreviewEnd);
             break;
           }
           selectReading(
@@ -297,6 +297,9 @@ export function App() {
           }
           break;
         }
+        case "interval.cancel":
+          setPreview(null);
+          break;
         case "interval.latest":
           if (startingIndex === null || getPendingDate() !== date)
             return { ok: false, error: "No available interval" };
@@ -717,10 +720,12 @@ export function App() {
           </>
         )}
       </main>
-      <footer className="footer">
-        <span>Prąd Polski · Niezależny projekt</span>
-        <span>Dane wstępne · Czas polski</span>
-      </footer>
+      {(data || !loading) && (
+        <footer className="footer">
+          <span>Prąd Polski · Niezależny projekt</span>
+          <span>Dane wstępne · Czas polski</span>
+        </footer>
+      )}
       <Evidence
         request={ui.evidence}
         day={data}

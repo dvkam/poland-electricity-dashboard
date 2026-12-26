@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef } from "react";
+import { useCallback, useLayoutEffect, useRef } from "react";
 import { intervalLabel, timeLabel } from "./data";
 import type { Point } from "./data";
 import type { Dispatch } from "./commands";
@@ -72,12 +72,18 @@ export function QuarterSlider({
 }: Selection & { selected: number; id: string; label: string }) {
   const chosen = points[selected];
   const drag = useRef<{ pointerId: number; index: number | null } | null>(null);
+  const onPreviewEnd = useCallback(() => {
+    if (drag.current) drag.current.index = null;
+  }, []);
   useLayoutEffect(() => {
     function finishDrag(event: PointerEvent) {
       const pending = drag.current;
       if (!pending || event.pointerId !== pending.pointerId) return;
       drag.current = null;
-      if (pending.index !== null) dispatch({ type: "interval.select", index: pending.index });
+      if (pending.index === null) return;
+      // The browser can take over a vertical scroll that started on the slider.
+      if (event.type === "pointercancel") dispatch({ type: "interval.cancel" });
+      else dispatch({ type: "interval.select", index: pending.index });
     }
     window.addEventListener("pointerup", finishDrag, true);
     window.addEventListener("pointercancel", finishDrag, true);
@@ -108,7 +114,7 @@ export function QuarterSlider({
           const index = event.currentTarget.valueAsNumber;
           if (drag.current) {
             drag.current.index = index;
-            dispatch({ type: "interval.preview", index });
+            dispatch({ type: "interval.preview", index }, { onPreviewEnd });
           } else {
             dispatch({ type: "interval.select", index });
           }
