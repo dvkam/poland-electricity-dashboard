@@ -519,7 +519,7 @@ let day_response date resources =
 let day_requests date =
   List.map (fun id -> (id, Archive.endpoint ~date id)) Archive.feeds
 
-let stable_until ~date ~now resources =
+let stable_until ?(retry = fun _ -> None) ~date ~now resources =
   let ttl = cache_ttl ~date ~now in
   List.fold_left
     (fun expiry resource ->
@@ -532,8 +532,17 @@ let stable_until ~date ~now resources =
       with
       | Some limit, true, false, None, Some time ->
           Some (min limit (time +. ttl))
+      | Some limit, false, false, Some reason, None -> (
+          match retry (cache_path ~directory ~date resource.id) with
+          | Some (until, error) when reason = error && until > now ->
+              Some (min limit until)
+          | _ -> None)
       | _ -> None)
-    (Some infinity) resources
+    (* With no successful fetch, generatedAt is the response time. *)
+    (if List.exists (fun r -> Option.is_some r.fetched_at) resources then
+       Some infinity
+     else None)
+    resources
 
 let assembled_days = Day_cache.create ~capacity:16
 
@@ -542,9 +551,10 @@ let load_day date =
   let paths =
     List.map (fun (id, _) -> cache_path ~directory ~date id) requests
   in
-  Day_cache.load assembled_days ~date ~paths ~now:Unix.gettimeofday
+  let retry path = List.assoc_opt path default_state.failures in
+  Day_cache.load ~retry assembled_days ~date ~paths ~now:Unix.gettimeofday
     ~assemble:(fun () ->
       Lwt_list.map_p (fun (id, url) -> get ~date ~id ~url) requests
       >|= fun resources ->
       ( Yojson.Safe.to_string (day_response date resources),
-        stable_until ~date ~now:(Unix.gettimeofday ()) resources ))
+        stable_until ~retry ~date ~now:(Unix.gettimeofday ()) resources ))
