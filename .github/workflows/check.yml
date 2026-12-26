@@ -46,7 +46,7 @@ jobs:
             backend/_build/default/test/replay_day.exe "$date" "tests/source-records/$date" > "$RUNNER_TEMP/dashboard-$date.json"
             python3 tests/verify_source.py "$RUNNER_TEMP/dashboard-$date.json" "tests/source-records/$date"
           done
-      - run: pnpm run test:e2e tests/dashboard.spec.ts tests/source-numbers.spec.ts tests/daily-summary.spec.ts tests/refresh.spec.ts tests/triggers.spec.ts tests/interaction.spec.ts tests/commands.spec.ts
+      - run: pnpm run test:e2e tests/dashboard.spec.ts tests/source-numbers.spec.ts tests/daily-summary.spec.ts tests/refresh.spec.ts tests/triggers.spec.ts tests/interaction.spec.ts tests/commands.spec.ts tests/language.spec.ts
         env:
           REPLAY_ONLY: "1"
           PLAYWRIGHT_CHANNEL: chromium

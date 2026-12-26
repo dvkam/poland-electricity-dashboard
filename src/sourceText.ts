@@ -36,6 +36,9 @@ export function sourceError(source: Source) {
   if (status) return `The source returned ${status}.`;
   if (error.includes("wszystkich zapisanych"))
     return "The API returned fewer readings than the saved copy.";
+  if (error.includes("zapisać lokalnej kopii"))
+    return "Received fresh data but could not save a local copy.";
+  if (error.includes("Upłynął czas")) return "The request timed out.";
   if (error.includes("limit czasu")) return "Connection failed or timed out.";
   if (error.includes("limit rozmiaru")) return "The response exceeded the size limit.";
   if (error.includes("przetworzyć")) return "Could not read the source response.";
