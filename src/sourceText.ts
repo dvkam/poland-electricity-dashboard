@@ -1,6 +1,8 @@
 import type { Source } from "./data";
+import { isPseGeneration } from "./data";
 
 export function sourceName(source: Source) {
+  if (isPseGeneration(source)) return "PSE · generation by fuel and demand";
   return {
     generation: "Energy-Charts · Fraunhofer ISE",
     flows: "PSE · physical flows",
@@ -12,6 +14,8 @@ export function sourceName(source: Source) {
 export function sourceNote(source: Source) {
   switch (source.id) {
     case "generation": {
+      if (isPseGeneration(source))
+        return "We sum the fuel categories in PSE’s his-gen-pal-sire report. Other includes waste. Storage covers pumped hydro output only. Demand comes from a separate report (his-wlk-cal) and may arrive later.";
       const chart = source.endpoint.startsWith("https://www.energy-charts.info/charts/power/");
       return (
         (chart

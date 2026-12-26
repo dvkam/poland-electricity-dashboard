@@ -4,7 +4,7 @@ import { Disclosure } from "./Disclosure";
 import { memo } from "react";
 import type { Dispatch, ViewState } from "./commands";
 import { ArrowUpRight, Leaf, Sun, Zap } from "lucide-react";
-import { intervalLabel, mwToGw } from "./data";
+import { intervalLabel, isPseGeneration, mwToGw } from "./data";
 import type { Day } from "./data";
 import { coveredTime } from "./daySummary";
 import type { DaySummary, Reading } from "./daySummary";
@@ -72,6 +72,7 @@ export const DailySummary = memo(function DailySummary({
 }) {
   const t = useTranslation();
   const { numberLabel } = useLabels();
+  const pse = day.sources.some(isPseGeneration);
   const time = (count: number) => coveredTime(count, day.points.length, t);
   return (
     <section className="stories-section" aria-labelledby="stories-heading">
@@ -86,7 +87,9 @@ export const DailySummary = memo(function DailySummary({
             <Sun size={20} />
           </span>
           <span className="story-kicker">
-            {t("Najwyższa średnia moc fotowoltaiki", "Highest average solar output")}
+            {pse
+              ? t("Najwyższy odczyt fotowoltaiki", "Highest solar reading")
+              : t("Najwyższa średnia moc fotowoltaiki", "Highest average solar output")}
           </span>
           <h3>
             {summary.peak === null
@@ -120,6 +123,14 @@ export const DailySummary = memo(function DailySummary({
               ? t("Brak danych do obliczeń", "Insufficient data")
               : numberLabel(summary.share, 1) + "%"}
           </h3>
+          {pse && summary.share === null && (
+            <p>
+              {t(
+                "Raport PSE nie podaje udziału OZE ani odnawialnej części odpadów.",
+                "The PSE report gives neither a renewable share nor the renewable fraction of waste.",
+              )}
+            </p>
+          )}
           {summary.share !== null && (
             <p>
               {t(

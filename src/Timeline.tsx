@@ -6,7 +6,7 @@ import type { Dispatch, ViewState } from "./commands";
 import { ChartNoAxesCombined } from "lucide-react";
 import { useChartWidth } from "./useChartWidth";
 import { HourTicks, QuarterSlider, QuarterTargets } from "./ChartSelection";
-import { generationIntervalMinutes, mwToGw, timelineCeilingMw } from "./data";
+import { generationIntervalMinutes, isPseGeneration, mwToGw, timelineCeilingMw } from "./data";
 import type { Day } from "./data";
 
 const polishAxis = new Intl.NumberFormat("pl-PL", { maximumFractionDigits: 2 });
@@ -21,7 +21,7 @@ type Props = {
 };
 export function Timeline({ day, selected, view, origin, dispatch }: Props) {
   const t = useTranslation();
-  const { fuels, generationIntervalLabel } = useLabels();
+  const { fuels, generationIntervalLabel } = useLabels(day.sources.some(isPseGeneration));
   const axisNumber = t(polishAxis, englishAxis);
   const points = day.points;
   const chosen = points[selected];

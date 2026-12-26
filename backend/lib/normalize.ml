@@ -359,6 +359,9 @@ let day ~date ~power ~flows ~prices ~guidance =
             generation_start,
             generation_end ) =
         match Hashtbl.find_opt covered (int_of_float start) with
+        | Some (((_, None, _, _, _) as point), _, _)
+          when field "pse" power = `Bool true ->
+            (point, None, None)
         | Some (point, first, last) -> (point, Some first, Some last)
         | None ->
             ( ( List.map (fun (key, _) -> (key, None)) groups,

@@ -32,6 +32,22 @@ pnpm run dev
 
 The backend reads `HOST`, `PORT` and `DATA_DIR` from its environment. Warsaw dates use explicit time zone rules. The backend image also sets `TZ=Europe/Warsaw`. Vite reads `API_TARGET` to proxy `/api/`. See [.env.example](.env.example) for defaults. With Windows Node dependencies and a built WSL backend, PowerShell can launch both services with `./start-local.ps1`.
 
+### PSE-first local and CI run
+
+Use this API command in the backend directory after installing the dependencies above. Start Vite as usual. No PSE registration or API key is needed for these public reports.
+
+```sh
+GENERATION_SOURCE=pse opam exec -- dune exec bin/main.exe
+```
+
+This mode requests only PSE reports. It stores them in `../data-pse` unless you set `DATA_DIR`. Keep that directory separate and use the same setting with the archive tool. Health and recovery track five feeds, including separate `fuel` and `system` reports. The day response groups them under `generation`, with independent retrieval and error fields for demand. CSV includes both report URLs and the calculation method. Unset the variable to return to the default Energy-Charts mode. Production configuration is unchanged.
+
+- [PSE reports](https://api.raporty.pse.pl/) provide quarter-hour readings. We sum the reported fuel categories in `his-gen-pal-sire` and use actual demand from `his-wlk-cal`. The two reports can arrive at different times. Each UTC timestamp marks the end of its quarter. This mode does not request the instantaneous transmission map.
+- The fuel sum is provisional. It includes pumped hydro and, when reported, waste. The sample has no separate battery category. Renewable share and pumping consumption stay blank. Do not equate this sum with Energy-Charts public net generation.
+- Keep this path local and in CI pending confirmation of the measurement definitions and [PSE reuse conditions](https://www.pse.pl/bip/ponowne-wykorzystanie-informacji-publicznej) for API data, caching and exports.
+
+After building the API, run `python3 -B tests/pse_primary.py` from the repository root for a synthetic, offline check. Add `--live` for direct comparison with the PSE reports. The manual **Live generation** workflow defaults to this live test. It uses temporary storage and publishes no raw data.
+
 ## Read a day
 
 `GET /api/v1/day?date=YYYY-MM-DD` returns the sources and 92, 96 or 100 quarter-hour intervals. Omitting the date selects today in Warsaw. Invalid or out-of-range dates return HTTP 400.

@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { fixtureDay } from "./fixtures";
+import { fixtureDay, fixturePseDay } from "./fixtures";
 import { languageKey } from "../src/language";
 
 test.beforeEach(async ({ page }) => {
@@ -96,4 +96,75 @@ test.describe("international audience", () => {
     await page.evaluate(() => window.dashboard.dispatch({ type: "language.set", language: "pl" }));
     await expect(page.getByRole("alert")).toContainText("Nie udało się pobrać danych.");
   });
+});
+
+test("PSE fuel and demand coverage stay separate through selection and translation", async ({
+  page,
+}) => {
+  const day = fixturePseDay();
+  const source = day.sources[0]!;
+  source.error = source.demandError = "Źródło zwróciło HTTP 503.";
+  await page.route("**/api/v1/day?*", (route) => route.fulfill({ json: day }));
+  await page.goto("/");
+  const slider = page.locator("#timeline-slider");
+  const stats = page.locator(".stat");
+  await expect(slider).toHaveValue("55");
+  await expect(stats.nth(0)).toContainText("—");
+  await expect(stats.nth(0)).toContainText("12:30–12:45 (UTC+1)");
+  await expect(stats.nth(1)).toContainText("Wstępna suma");
+  await expect(stats.nth(2)).toContainText("Raport PSE nie podaje udziału OZE");
+  await expect(page.locator("body")).not.toContainText(/Energy-Charts|Produkcja netto/);
+  await slider.fill("54");
+  await expect(stats.nth(0)).toContainText("20,00");
+  await page.locator(".language-toggle").click();
+  await expect(slider).toHaveValue("54");
+  await expect(stats.nth(0)).toContainText("20.00");
+  await expect(stats.nth(1)).toContainText("Provisional sum");
+  await expect(page.locator(".mix-panel")).toContainText("Pumped storage");
+  await expect(page.locator(".stories-grid")).toContainText("renewable fraction of waste");
+  await page.getByText("Data coverage", { exact: true }).click();
+  await expect(page.locator(".coverage-feed").filter({ hasText: "Demand" })).toContainText(
+    "13.75 of 25 hours",
+  );
+  await expect(page.locator(".coverage-feed").filter({ hasText: "Fuel sum" })).toContainText(
+    "14 of 25 hours",
+  );
+  await page.locator('[data-command="interval.latest"]').click();
+  await expect(slider).toHaveValue("55");
+  await stats.nth(0).click();
+  const card = page.locator('[data-source="generation"]');
+  await expect(card).toContainText("Last available copy");
+  await expect(card.locator(".source-error")).toHaveText("The source returned HTTP 503.");
+  await expect(card.getByRole("link", { name: "Open demand report" })).toHaveAttribute(
+    "href",
+    source.demandEndpoint!,
+  );
+  await expect(card.getByRole("link", { name: "Open fuel report" })).toHaveAttribute(
+    "href",
+    source.endpoint,
+  );
+  await expect(page.locator("body")).not.toContainText(
+    /Energy-Charts|Net generation|Fraunhofer|ENTSO-E/,
+  );
+});
+
+test("demand remains selectable when the PSE fuel report fails", async ({ page }) => {
+  const day = fixturePseDay();
+  const source = day.sources[0]!;
+  source.error = source.fuelError = "Źródło zwróciło HTTP 503.";
+  source.fetchedAt = null;
+  const empty = day.points[56]!;
+  for (const point of day.points) {
+    point.generationStart = point.generationEnd = point.generationMw = null;
+    point.generation = empty.generation;
+  }
+  await page.route("**/api/v1/day?*", (route) => route.fulfill({ json: day }));
+  await page.goto("/");
+  await expect(page.locator("#timeline-slider")).toHaveValue("54");
+  await expect(page.locator(".status-strip")).toContainText("12:30–12:45 (UTC+1)");
+  await page.locator(".language-toggle").click();
+  await expect(page.locator(".warning-banner")).toContainText("PSE");
+  await expect(page.locator(".stat").nth(0)).toContainText("20.00");
+  await expect(page.locator(".stat").nth(1)).toContainText("—");
+  await expect(page.locator("body")).not.toContainText("Energy-Charts");
 });

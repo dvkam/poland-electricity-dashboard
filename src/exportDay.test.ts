@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { fixtureDay } from "../tests/fixtures";
+import { fixtureDay, fixturePseDay } from "../tests/fixtures";
 import { dayCsv } from "./exportDay";
 
 test("preserves hourly source boundaries, zeroes and one-sided border readings", () => {
@@ -54,4 +54,30 @@ test("quotes source messages containing delimiters", () => {
   const day = fixtureDay();
   day.sources[0]!.error = 'A, "B"\nC';
   expect(dayCsv(day)).toContain('"A, ""B""\nC"');
+});
+
+test("PSE export preserves both reports and leaves unsupported or unpublished readings blank", () => {
+  const day = fixturePseDay();
+  const source = day.sources[0]!;
+  source.error = source.demandError = "HTTP 503";
+  const [head, ...rows] = dayCsv(day).trimEnd().split("\r\n");
+  const values = rows[55]!.split(",");
+  expect(values).toHaveLength(head!.split(",").length);
+  const row = Object.fromEntries(head!.split(",").map((key, index) => [key, values[index]]));
+  expect(row["generation_method"]).toContain("PSE provisional fuel sum");
+  expect(row).toMatchObject({
+    generation_endpoint: source.endpoint,
+    generation_mw: "19000",
+    generation_storage_mw: "300",
+    generation_error: "HTTP 503",
+    fuel_error: "",
+    demand_mw: "",
+    demand_endpoint: source.demandEndpoint,
+    demand_fetched_at_utc: source.demandFetchedAt,
+    demand_cached: "true",
+    demand_error: "HTTP 503",
+    renewable_percent: "",
+    pumping_mw: "",
+  });
+  expect(dayCsv(fixtureDay())).not.toContain("demand_endpoint");
 });

@@ -59,7 +59,12 @@ function coverage(
   return { count, latest: latest && sourceInterval(latest), gaps };
 }
 
-export function summarize(points: readonly Point[], now: number, t = translate) {
+export function summarize(
+  points: readonly Point[],
+  now: number,
+  t = translate,
+  pseGeneration = false,
+) {
   const complete = (p: Point) => completedGeneration(p, now);
   const solar = (p: Point) => complete(p) && p.generation.solar !== null;
   const eligible = (p: Point) => complete(p) && renewableEnergyWeight(p) > 0;
@@ -69,7 +74,21 @@ export function summarize(points: readonly Point[], now: number, t = translate) 
   const peak = solarValues.length ? Math.max(...solarValues) : null;
   const minimum = prices.length ? Math.min(...prices) : null;
   const renewable = points.filter(eligible);
+  const generation = {
+    name: pseGeneration
+      ? t("Suma według paliw", "Fuel sum")
+      : t("Łączna produkcja", "Total generation"),
+    ...coverage(points, (p) => complete(p) && p.generationMw !== null, generationInterval),
+  };
+  const demand = pseGeneration
+    ? {
+        name: t("Zapotrzebowanie", "Demand"),
+        ...coverage(points, (p) => Date.parse(p.end) <= now && p.demandMw !== null),
+      }
+    : null;
   return {
+    generation,
+    demand,
     peak,
     minimum,
     share: renewableEnergyShare(renewable),
@@ -80,10 +99,8 @@ export function summarize(points: readonly Point[], now: number, t = translate) 
     minima: readings(points, (p) => price(p) && p.rcePlnMwh === minimum, false),
     contributors: readings(points, eligible, true),
     feeds: [
-      {
-        name: t("Łączna produkcja", "Total generation"),
-        ...coverage(points, (p) => complete(p) && p.generationMw !== null, generationInterval),
-      },
+      generation,
+      ...(demand ? [demand] : []),
       { name: t("Rynkowa cena energii", "Market price"), ...coverage(points, price) },
       {
         name: t("Saldo przepływów", "Net cross-border flow"),

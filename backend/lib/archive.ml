@@ -10,9 +10,29 @@ type 'a snapshot = {
   source : Yojson.Safe.t;
 }
 
-let feeds = [ "generation"; "flows"; "prices"; "guidance" ]
+(* PSE fuel and load are independently published, retrieved and archived.
+   Use the same setting when inspecting or restoring an experimental archive. *)
+let pse_primary =
+  match Sys.getenv_opt "GENERATION_SOURCE" with
+  | Some "pse" -> true
+  | None | Some "energy-charts" -> false
+  | _ -> invalid_arg "GENERATION_SOURCE must be pse or energy-charts"
+
+let feeds =
+  (if pse_primary then [ "fuel"; "system" ] else [ "generation" ])
+  @ [ "flows"; "prices"; "guidance" ]
 
 let source_metadata = function
+  | "fuel" ->
+      ( "PSE · produkcja według paliw",
+        "Wstępna suma według paliw obejmuje odpady i elektrownie \
+         szczytowo-pompowe. PSE nie wyróżnia tu baterii. Zapotrzebowanie \
+         pochodzi z raportu his-wlk-cal.",
+        "https://api.raporty.pse.pl/" )
+  | "system" ->
+      ( "PSE · zapotrzebowanie",
+        "Zapotrzebowanie na moc w KSE według raportu his-wlk-cal.",
+        "https://raporty.pse.pl/report/his-wlk-cal" )
   | "generation" ->
       ( "Energy-Charts · Fraunhofer ISE",
         "Publiczna produkcja netto i zapotrzebowanie według ENTSO-E. Magazyny \
@@ -39,12 +59,28 @@ let endpoint ~date feed =
   let pse report extra =
     "https://api.raporty.pse.pl/api/" ^ report ^ "?$filter="
     ^ Uri.pct_encode ("business_date eq '" ^ date ^ "'" ^ extra)
-    ^ "&$first=500"
+    ^
+    if not pse_primary then "&$first=500"
+    else
+      (* 100 quarters x 15 fuels fit even on a 25-hour Warsaw day.
+            Retain every field used for validation, grouping and provenance. *)
+      let fields =
+        match feed with
+        | "fuel" -> "period_utc,alias_entsoe,value"
+        | "system" -> "period_utc,demand"
+        | "flows" -> "period_utc,section_code,value"
+        | "prices" -> "period_utc,rce_pln"
+        | _ -> "is_active,usage_fcst"
+      in
+      "&$first=1600&$select=business_date,dtime_utc,publication_ts_utc,"
+      ^ fields
   in
   match feed with
   | "generation" ->
       "https://api.energy-charts.info/v2/public_power?country=pl&start=" ^ date
       ^ "&end=" ^ date
+  | "fuel" -> pse "his-gen-pal-sire" ""
+  | "system" -> pse "his-wlk-cal" ""
   | "flows" -> pse "przeplywy-mocy" ""
   | "prices" -> pse "rce-pln" ""
   | _ -> pse "pdgsz" " and is_active eq true"
@@ -348,14 +384,26 @@ let generation_intervals date payload =
           | _ -> None)
   with Invalid_argument _ -> []
 
+let intervals_for_report feed date payload =
+  let other = if feed = "fuel" then "system" else "fuel" in
+  Pse_power.normalize ~date (`Assoc [ (feed, payload); (other, `Null) ])
+  |> Normalize.power_index |> Hashtbl.to_seq
+  |> Seq.filter_map (fun (t, (_, total, _, demand, _)) ->
+      if Option.is_some (if feed = "fuel" then total else demand) then
+        let t = float_of_int t in
+        Some (t, t +. 900.)
+      else None)
+  |> List.of_seq
+
 let publication_delay_samples feed ~date ~fetched_at payload =
   let positive_minutes seconds = max 0. (seconds /. 60.) in
   match feed with
-  | "generation" -> (
+  | "generation" | "fuel" | "system" -> (
       (* Provider responses may already include empty intervals through
          midnight. Only a completed reading can establish availability. *)
       let latest =
-        generation_intervals date payload
+        (if feed = "generation" then generation_intervals date payload
+         else intervals_for_report feed date payload)
         |> List.fold_left
              (fun latest (_, finish) ->
                if finish > fetched_at then latest
@@ -499,8 +547,10 @@ let pse_intervals feed payload =
   | _ -> []
 
 let intervals feed date payload =
-  if feed = "generation" then generation_intervals date payload
-  else pse_intervals feed payload
+  match feed with
+  | "generation" -> generation_intervals date payload
+  | "fuel" | "system" -> intervals_for_report feed date payload
+  | _ -> pse_intervals feed payload
 
 let latest_complete_interval snapshot previous =
   let { feed; date; _ } = snapshot.identity in
@@ -658,17 +708,18 @@ let monitor_json ~is_valid ~directory ~now ?(retries = []) () =
         (Hashtbl.replace latest feed)
         (latest_complete_interval snapshot previous)
     end;
-    (* PSE provides publication times. Only generation delay can change
-       when the same edition is seen with an earlier retrieval timestamp. *)
+    (* For generation and demand, retain the first observation of each edition. *)
     let key = (feed, date, snapshot.digest) in
     match Hashtbl.find_opt delays key with
-    | Some (first, _) when feed <> "generation" || first <= snapshot.fetched_at
-      ->
+    | Some (first, _)
+      when (not (List.mem feed [ "generation"; "fuel"; "system" ]))
+           || first <= snapshot.fetched_at ->
         ()
     | _ ->
         let fetched_at =
           match Hashtbl.find_opt indexed_entries key with
-          | Some (_, entries) when feed = "generation" ->
+          | Some (_, entries)
+            when List.mem feed [ "generation"; "fuel"; "system" ] ->
               List.fold_left
                 (fun first (time, _) ->
                   match Time.parse_utc time with

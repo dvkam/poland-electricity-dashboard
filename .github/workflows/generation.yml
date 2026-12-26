@@ -2,6 +2,11 @@ name: Live generation
 on:
   workflow_dispatch:
     inputs:
+      source:
+        description: Generation source to verify
+        type: choice
+        options: [pse, energy-charts]
+        default: pse
       include_chart:
         description: Check the monthly chart too (confirm permitted use first)
         type: boolean
@@ -9,7 +14,21 @@ on:
 permissions:
   contents: read
 jobs:
+  pse:
+    if: inputs.source == 'pse'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+      - uses: ocaml/setup-ocaml@v3
+        with:
+          ocaml-compiler: 5.5.2
+      - run: opam install ./backend --deps-only --locked --yes
+      - run: opam exec -- dune build --root backend bin/main.exe
+      - name: Compare the local API against PSE reports in temporary storage
+        run: python3 -B tests/pse_primary.py --live
   provider:
+    if: inputs.source == 'energy-charts'
     runs-on: ubuntu-latest
     timeout-minutes: 3
     steps:
