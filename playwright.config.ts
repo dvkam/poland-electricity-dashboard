@@ -22,7 +22,13 @@ export default defineConfig({
   use: {
     baseURL: "http://127.0.0.1:5173",
     browserName,
-    channel: requested || process.env["PLAYWRIGHT_CHANNEL"] === "chromium" ? undefined : "msedge",
+    // Full Chromium and its standalone headless shell handle background tabs differently.
+    channel:
+      browserName !== "chromium"
+        ? undefined
+        : requested || process.env["PLAYWRIGHT_CHANNEL"] === "chromium"
+          ? "chromium"
+          : "msedge",
     screenshot: "only-on-failure",
     trace: "retain-on-failure",
   },

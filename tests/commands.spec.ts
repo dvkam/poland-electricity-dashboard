@@ -29,7 +29,8 @@ test.beforeEach(async ({ page, context }) => {
   await context.route(/https:\/\/(www\.energetycznykompas\.pl|example\.com)\//, (route) =>
     route.fulfill({ body: "External destination fixture" }),
   );
-  await page.route("**/api/v1/day?*", (route) => {
+  // Native new tabs need the same day fixture as the original page.
+  await context.route("**/api/v1/day?*", (route) => {
     const date = new URL(route.request().url()).searchParams.get("date")!;
     const day = fixtureDay(date);
     day.points[11]!.rcePlnMwh = day.points[10]!.rcePlnMwh;
@@ -465,10 +466,11 @@ test("chart mode, tariffs, and panel disclosures have click and command parity",
   }
 });
 
-test("evidence, downloads and navigation share browser-visible effects", async ({ page }) => {
-  const dialog = page.getByRole("dialog");
-  const source = dialog.locator('[data-source="generation"]');
-  for (const machine of [true, false]) {
+for (const machine of [true, false]) {
+  const method = machine ? "commands" : "clicks";
+  test(`evidence, downloads and external links work via ${method}`, async ({ page }) => {
+    const dialog = page.getByRole("dialog");
+    const source = dialog.locator('[data-source="generation"]');
     if (machine) await drive(page, { type: "evidence.open", source: "generation" });
     else await page.locator(".stat").first().click();
     await expect(source).toBeFocused();
@@ -498,12 +500,18 @@ test("evidence, downloads and navigation share browser-visible effects", async (
       "https://www.energetycznykompas.pl/",
       machine,
     );
+  });
+
+  test(`overview opens in a new tab and local navigation works via ${method}`, async ({ page }) => {
+    const origin = page.url();
     const overview = page.getByRole("link", { name: "Przegląd" });
     const tab = page.context().waitForEvent("page");
     if (machine) await drive(page, { type: "navigate", to: "overview", newTab: true });
     else await overview.click({ button: "middle" });
     const opened = await tab;
-    await expect(opened).toHaveURL(/#main$/);
+    await expect(opened).toHaveURL(new URL("#main", origin).href);
+    await expect(timelineSlider(opened)).toHaveAttribute("max", "99");
+    await expect(page).toHaveURL(origin);
     await opened.close();
     for (const [to, label, path] of [
       ["overview", "Przegląd", /#main$/],
@@ -515,8 +523,8 @@ test("evidence, downloads and navigation share browser-visible effects", async (
       await expect(page).toHaveURL(path);
       await expect(timelineSlider(page)).toBeVisible();
     }
-  }
-});
+  });
+}
 
 test("home navigation stays inside the deployed base path", async ({ page }) => {
   const home = page.getByRole("link", { name: /strona główna/ });
