@@ -10,6 +10,7 @@ const command = <T extends string, S extends Record<string, z.ZodMiniType>>(type
   z.strictObject({ ...shape, type: z.literal(type) });
 
 export const commandSchema = z.discriminatedUnion("type", [
+  command("language.set", { language: z.enum(["pl", "en"]) }),
   command("date.set", { date: z.iso.date() }),
   command("date.previous", {}),
   command("date.next", {}),
@@ -105,6 +106,7 @@ export function reduceView(state: ViewState, action: Command, origin: TriggerPoi
 }
 
 export type DashboardState = {
+  language: import("./language").Language;
   date: string;
   loading: boolean;
   error: string | null;

@@ -1,19 +1,16 @@
+import { useTranslation } from "./language";
+import { useLabels } from "./labels";
 import { useLayoutEffect, useMemo } from "react";
 import { reveal, triggerPoint } from "./triggerMotion";
 import type { Dispatch, ViewState } from "./commands";
 import { ChartNoAxesCombined } from "lucide-react";
 import { useChartWidth } from "./useChartWidth";
 import { HourTicks, QuarterSlider, QuarterTargets } from "./ChartSelection";
-import {
-  fuels,
-  generationIntervalLabel,
-  generationIntervalMinutes,
-  mwToGw,
-  timelineCeilingMw,
-} from "./data";
+import { generationIntervalMinutes, mwToGw, timelineCeilingMw } from "./data";
 import type { Day } from "./data";
 
-const axisNumber = new Intl.NumberFormat("pl-PL", { maximumFractionDigits: 2 });
+const polishAxis = new Intl.NumberFormat("pl-PL", { maximumFractionDigits: 2 });
+const englishAxis = new Intl.NumberFormat("en-GB", { maximumFractionDigits: 2 });
 
 type Props = {
   day: Day;
@@ -23,6 +20,9 @@ type Props = {
   dispatch: Dispatch;
 };
 export function Timeline({ day, selected, view, origin, dispatch }: Props) {
+  const t = useTranslation();
+  const { fuels, generationIntervalLabel } = useLabels();
+  const axisNumber = t(polishAxis, englishAxis);
   const points = day.points;
   const chosen = points[selected];
   const { ref, width } = useChartWidth<HTMLDivElement>(900);
@@ -83,16 +83,16 @@ export function Timeline({ day, selected, view, origin, dispatch }: Props) {
       missingPath: nextMissingPath,
       demandSegments: nextDemandSegments,
     };
-  }, [points, plotWidth, plotHeight, view]);
+  }, [points, plotWidth, plotHeight, view, fuels]);
   const y = (value: number) => top + plotHeight - (value / ceiling) * plotHeight;
   return (
     <section className="panel timeline-panel" aria-labelledby="timeline-heading">
       <div className="panel-heading">
-        <h2 id="timeline-heading">Produkcja i zapotrzebowanie</h2>
+        <h2 id="timeline-heading">{t("Produkcja i zapotrzebowanie", "Generation and demand")}</h2>
         <ChartNoAxesCombined size={21} className="muted" />
       </div>
       <div className="chart-toolbar">
-        <div className="segmented" role="group" aria-label="Widok wykresu">
+        <div className="segmented" role="group" aria-label={t("Widok wykresu", "Chart view")}>
           <button
             type="button"
             aria-pressed={view === "mix"}
@@ -101,7 +101,7 @@ export function Timeline({ day, selected, view, origin, dispatch }: Props) {
               dispatch({ type: "timeline.view", view: "mix" }, { origin: triggerPoint(event) })
             }
           >
-            Produkcja
+            {t("Produkcja", "Generation")}
           </button>
           <button
             type="button"
@@ -111,7 +111,7 @@ export function Timeline({ day, selected, view, origin, dispatch }: Props) {
               dispatch({ type: "timeline.view", view: "demand" }, { origin: triggerPoint(event) })
             }
           >
-            Zapotrzebowanie
+            {t("Zapotrzebowanie", "Demand")}
           </button>
         </div>
         <span className="interval-label">{chosen ? generationIntervalLabel(chosen) : "—"}</span>
@@ -120,7 +120,17 @@ export function Timeline({ day, selected, view, origin, dispatch }: Props) {
         <svg
           viewBox={`0 0 ${width} ${height}`}
           role="img"
-          aria-label={`Wykres ${view === "mix" ? "produkcji i zapotrzebowania" : "zapotrzebowania"}. Wybierz kwadrans suwakiem poniżej.`}
+          aria-label={
+            view === "mix"
+              ? t(
+                  "Wykres produkcji i zapotrzebowania. Wybierz kwadrans suwakiem poniżej.",
+                  "Generation and demand. Use the slider below to select a 15-minute interval.",
+                )
+              : t(
+                  "Wykres zapotrzebowania. Wybierz kwadrans suwakiem poniżej.",
+                  "Demand. Use the slider below to select a 15-minute interval.",
+                )
+          }
           data-command="interval.select"
         >
           <defs>
@@ -191,7 +201,7 @@ export function Timeline({ day, selected, view, origin, dispatch }: Props) {
       </div>
       <QuarterSlider
         id="timeline-slider"
-        label="Wybierz kwadrans"
+        label={t("Wybierz kwadrans", "Select a 15-minute interval")}
         points={points}
         selected={selected}
         dispatch={dispatch}
@@ -210,17 +220,31 @@ export function Timeline({ day, selected, view, origin, dispatch }: Props) {
           ) : (
             <i className="solid" style={{ background: demandColor }} />
           )}
-          Zapotrzebowanie
+          {t("Zapotrzebowanie", "Demand")}
         </span>
       </div>
       <div className="chart-footnote">
-        Wybierz kwadrans na wykresie lub suwakiem.{" "}
+        {t(
+          "Wybierz kwadrans na wykresie lub suwakiem.",
+          "Select a 15-minute interval on the chart or with the slider.",
+        )}{" "}
         {chosen &&
           generationIntervalMinutes(chosen) === 60 &&
-          "Średnia godzinowa obejmuje cztery kwadranse. "}
-        {view === "mix" && missingPath && "Kreskowanie oznacza brak danych o produkcji. "}
+          t(
+            "Średnia godzinowa obejmuje cztery kwadranse. ",
+            "Hourly averages span four intervals. ",
+          )}
+        {view === "mix" &&
+          missingPath &&
+          t(
+            "Kreskowanie oznacza brak danych o produkcji. ",
+            "Hatching marks missing generation data. ",
+          )}
         {points.some((point) => point.demandMw === null) &&
-          "Przerwy w linii oznaczają brak danych o zapotrzebowaniu."}
+          t(
+            "Przerwy w linii oznaczają brak danych o zapotrzebowaniu.",
+            "Gaps in the line indicate missing demand readings.",
+          )}
       </div>
     </section>
   );

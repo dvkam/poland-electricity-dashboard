@@ -1,42 +1,26 @@
+import { useTranslation } from "./language";
+import { useLabels } from "./labels";
 import { Disclosure } from "./Disclosure";
 import { triggerPoint } from "./triggerMotion";
 import type { Dispatch, ViewState } from "./commands";
 import { ArrowDownLeft, ArrowUpRight, MoveUpRight } from "lucide-react";
-import { flowDirection, flowMagnitude, intervalLabel, timeLabel, timeOffset } from "./data";
+import { flowDirection, intervalLabel, timeLabel, timeOffset } from "./data";
 import "./flows.css";
 import type { FlowDirection, Point } from "./data";
-const flowNumber = new Intl.NumberFormat("pl-PL", {
-  maximumFractionDigits: 6,
-  signDisplay: "exceptZero",
-});
-const subWattNumber = new Intl.NumberFormat("pl-PL", {
-  notation: "scientific",
-  signDisplay: "exceptZero",
-});
-function signedFlow(value: number | null) {
-  if (value === null) return "—";
-  return (value !== 0 && Math.abs(value) < 0.000001 ? subWattNumber : flowNumber).format(value);
+function flowFormats(locale: string) {
+  return {
+    standard: new Intl.NumberFormat(locale, {
+      maximumFractionDigits: 6,
+      signDisplay: "exceptZero",
+    }),
+    scientific: new Intl.NumberFormat(locale, {
+      notation: "scientific",
+      signDisplay: "exceptZero",
+    }),
+  };
 }
-const netDirectionLabels: Record<FlowDirection, string> = {
-  missing: "Niepełne dane o przepływach",
-  import: "import netto do Polski",
-  export: "eksport netto z Polski",
-  balanced: "wymiana zbilansowana",
-};
-const borderDirectionLabels: Record<FlowDirection, string> = {
-  missing: "Brak danych",
-  import: "Import",
-  export: "Eksport",
-  balanced: "Równowaga",
-};
-const countries = [
-  { code: "SE", name: "Szwecja", x: 128, y: 45 },
-  { code: "LT", name: "Litwa", x: 355, y: 45 },
-  { code: "DE", name: "Niemcy", x: 75, y: 145 },
-  { code: "UA", name: "Ukraina", x: 403, y: 145 },
-  { code: "CZ", name: "Czechy", x: 128, y: 247 },
-  { code: "SK", name: "Słowacja", x: 355, y: 247 },
-] as const;
+const polishFlow = flowFormats("pl-PL");
+const englishFlow = flowFormats("en-GB");
 export function FlowMap({
   point,
   ui,
@@ -46,12 +30,41 @@ export function FlowMap({
   ui: ViewState;
   dispatch: Dispatch;
 }) {
+  const t = useTranslation();
+  const { flowMagnitude } = useLabels();
+  const formats = t(polishFlow, englishFlow);
+  function signedFlow(value: number | null) {
+    if (value === null) return "—";
+    return (
+      value !== 0 && Math.abs(value) < 0.000001 ? formats.scientific : formats.standard
+    ).format(value);
+  }
+  const netDirectionLabels: Record<FlowDirection, string> = {
+    missing: t("Niepełne dane o przepływach", "Incomplete flow data"),
+    import: t("import netto do Polski", "net imports into Poland"),
+    export: t("eksport netto z Polski", "net exports from Poland"),
+    balanced: t("wymiana zbilansowana", "balanced flow"),
+  };
+  const borderDirectionLabels: Record<FlowDirection, string> = {
+    missing: t("Brak danych", "No data"),
+    import: "Import",
+    export: t("Eksport", "Export"),
+    balanced: t("Równowaga", "Balanced"),
+  };
+  const countries = [
+    { code: "SE", name: t("Szwecja", "Sweden"), x: 128, y: 45 },
+    { code: "LT", name: t("Litwa", "Lithuania"), x: 355, y: 45 },
+    { code: "DE", name: t("Niemcy", "Germany"), x: 75, y: 145 },
+    { code: "UA", name: t("Ukraina", "Ukraine"), x: 403, y: 145 },
+    { code: "CZ", name: t("Czechy", "Czechia"), x: 128, y: 247 },
+    { code: "SK", name: t("Słowacja", "Slovakia"), x: 355, y: 247 },
+  ] as const;
   const netDirection = flowDirection(point?.netImportMw);
   const net = flowMagnitude(point?.netImportMw, "GW");
   return (
     <section className="panel flow-panel" aria-labelledby="flow-heading">
       <div className="panel-heading">
-        <h2 id="flow-heading">Przepływy na granicach</h2>
+        <h2 id="flow-heading">{t("Przepływy na granicach", "Cross-border flows")}</h2>
         <button
           className="icon-button"
           type="button"
@@ -62,7 +75,7 @@ export function FlowMap({
               { origin: triggerPoint(event), trigger: event.currentTarget },
             )
           }
-          aria-label="Źródła przepływów"
+          aria-label={t("Źródła przepływów", "Cross-border flow sources")}
         >
           <MoveUpRight size={19} />
         </button>
@@ -77,7 +90,10 @@ export function FlowMap({
         className="flow-map"
         viewBox="0 0 480 295"
         role="img"
-        aria-label="Przepływy fizyczne między Polską a sześcioma krajami. Szczegóły w tabeli poniżej."
+        aria-label={t(
+          "Przepływy fizyczne między Polską a sześcioma krajami. Szczegóły w tabeli poniżej.",
+          "Physical flows between Poland and six countries. See the table below for details.",
+        )}
       >
         <defs>
           <pattern id="map-dots" width="14" height="14" patternUnits="userSpaceOnUse">
@@ -162,7 +178,7 @@ export function FlowMap({
         <rect x="231" y="128" width="18" height="6" rx="1" fill="white" stroke="#eee" />
         <rect x="231" y="134" width="18" height="6" rx="1" fill="#df3545" />
         <text x="240" y="161" textAnchor="middle" className="poland-name">
-          Polska
+          {t("Polska", "Poland")}
         </text>
       </svg>
       <div className="flow-legend">
@@ -170,24 +186,27 @@ export function FlowMap({
           <ArrowDownLeft size={15} color="var(--measurement-import-icon)" /> Import
         </span>
         <span>
-          <ArrowUpRight size={15} color="var(--measurement-export)" /> Eksport
+          <ArrowUpRight size={15} color="var(--measurement-export)" /> {t("Eksport", "Export")}
         </span>
         <span>MW · {point ? `${timeLabel(point.start)} (${timeOffset(point.start)})` : "—"}</span>
       </div>
       <Disclosure
         id="borders"
         variant="border-readings"
-        label="Tabela przepływów na granicach"
+        label={t("Tabela przepływów na granicach", "Cross-border flow table")}
         ui={ui}
         dispatch={dispatch}
       >
         <table>
-          <caption>Saldo dla Polski{point ? " · " + intervalLabel(point) : ""}</caption>
+          <caption>
+            {t("Saldo dla Polski", "Net flow into Poland")}
+            {point ? " · " + intervalLabel(point) : ""}
+          </caption>
           <thead>
             <tr>
-              <th scope="col">Kraj</th>
-              <th scope="col">Saldo (MW)</th>
-              <th scope="col">Kierunek netto</th>
+              <th scope="col">{t("Kraj", "Country")}</th>
+              <th scope="col">{t("Saldo (MW)", "Net flow (MW)")}</th>
+              <th scope="col">{t("Kierunek netto", "Net direction")}</th>
             </tr>
           </thead>
           <tbody>
@@ -207,7 +226,10 @@ export function FlowMap({
         </table>
       </Disclosure>
       <p className="chart-footnote">
-        Strzałki pokazują kierunek fizycznego przepływu netto. Kreska oznacza brak odczytu.
+        {t(
+          "Strzałki pokazują kierunek fizycznego przepływu netto. Kreska oznacza brak odczytu.",
+          "Arrows show the net direction of physical flows. A dash means the reading is missing.",
+        )}
       </p>
     </section>
   );

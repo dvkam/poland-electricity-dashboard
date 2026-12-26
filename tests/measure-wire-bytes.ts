@@ -43,7 +43,10 @@ async function measure() {
 
   const browser = await chromium.launch({ channel: "chromium" });
   try {
-    const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    const context = await browser.newContext({
+      locale: "pl-PL",
+      viewport: { width: 1440, height: 900 },
+    });
     const page = await context.newPage();
     await page.clock.install({ time: now });
     const errors: string[] = [];

@@ -170,10 +170,19 @@ export function generationIntervalMinutes(point: Point): number | null {
   if (!point.generationStart || !point.generationEnd) return null;
   return (Date.parse(point.generationEnd) - Date.parse(point.generationStart)) / 60_000;
 }
-export function generationIntervalLabel(point: Point): string {
+export function generationIntervalLabel(point: Point, language: "pl" | "en" = "pl"): string {
   const minutes = generationIntervalMinutes(point);
-  if (minutes === null || !point.generationStart || !point.generationEnd) return "Brak pomiaru";
-  return `${minutes === 60 ? "Średnia godzinowa" : "Średnia 15-minutowa"} · ${intervalLabel({ start: point.generationStart, end: point.generationEnd })}`;
+  if (minutes === null || !point.generationStart || !point.generationEnd)
+    return language === "en" ? "No reading" : "Brak pomiaru";
+  const label =
+    language === "en"
+      ? minutes === 60
+        ? "Hourly average"
+        : "15-minute average"
+      : minutes === 60
+        ? "Średnia godzinowa"
+        : "Średnia 15-minutowa";
+  return `${label} · ${intervalLabel({ start: point.generationStart, end: point.generationEnd })}`;
 }
 export function guidanceHourInterval(point: Pick<Point, "start">): { start: string; end: string } {
   const hour = Math.floor(Date.parse(point.start) / 3_600_000) * 3_600_000;
@@ -198,15 +207,27 @@ export function flowDirection(signedImportMw: number | null | undefined): FlowDi
   if (signedImportMw < 0) return "export";
   return "balanced";
 }
-const smallFlowMw = new Intl.NumberFormat("pl-PL", { maximumFractionDigits: 3 });
-export function flowMagnitude(signedMw: number | null | undefined, unit: "MW" | "GW") {
+type Locale = "pl-PL" | "en-GB";
+const smallFlowMw = {
+  "pl-PL": new Intl.NumberFormat("pl-PL", { maximumFractionDigits: 3 }),
+  "en-GB": new Intl.NumberFormat("en-GB", { maximumFractionDigits: 3 }),
+};
+export function flowMagnitude(
+  signedMw: number | null | undefined,
+  unit: "MW" | "GW",
+  locale: Locale = "pl-PL",
+) {
   const mw = signedMw == null ? null : Math.abs(signedMw);
   // Keep a directional flow distinct from a genuinely balanced reading.
   if (mw !== null && mw > 0 && mw < (unit === "GW" ? 5 : 0.5)) {
-    return { value: mw < 0.001 ? "<0,001" : smallFlowMw.format(mw), unit: "MW" };
+    return {
+      value:
+        mw < 0.001 ? (locale === "pl-PL" ? "<0,001" : "<0.001") : smallFlowMw[locale].format(mw),
+      unit: "MW",
+    };
   }
   return {
-    value: unit === "GW" ? numberLabel(mwToGw(mw), 2) : numberLabel(mw, 0),
+    value: unit === "GW" ? numberLabel(mwToGw(mw), 2, locale) : numberLabel(mw, 0, locale),
     unit,
   };
 }
@@ -248,12 +269,16 @@ export function sourceDeliveryStatus(source: Source): SourceDeliveryStatus {
   }
   return { kind: "live", label: "Odpowiedź źródła" };
 }
-const numberFormats = new Map<number, Intl.NumberFormat>();
-export function numberLabel(value: number | null, digits = 1) {
+const formats = {
+  "pl-PL": new Map<number, Intl.NumberFormat>(),
+  "en-GB": new Map<number, Intl.NumberFormat>(),
+};
+export function numberLabel(value: number | null, digits = 1, locale: Locale = "pl-PL") {
+  const numberFormats = formats[locale];
   if (value === null) return "—";
   let formatter = numberFormats.get(digits);
   if (!formatter) {
-    formatter = new Intl.NumberFormat("pl-PL", {
+    formatter = new Intl.NumberFormat(locale, {
       maximumFractionDigits: digits,
       minimumFractionDigits: digits,
     });
@@ -298,7 +323,11 @@ export function latestIndex(points: readonly Point[], now = Date.now()): number 
   return index;
 }
 
-export function fallbackInterval(points: readonly Point[], now: number) {
+export function fallbackInterval(
+  points: readonly Point[],
+  now: number,
+  language: "pl" | "en" = "pl",
+) {
   const hasFlow = (point: Point) =>
     point.netImportMw !== null ||
     point.flows.some(
@@ -312,7 +341,10 @@ export function fallbackInterval(points: readonly Point[], now: number) {
     (point) => Date.parse(point.end) <= now && (point.rcePlnMwh !== null || hasFlow(point)),
   );
   if (completed >= 0) {
-    return { index: completed, label: "Ostatni dostępny przedział PSE" };
+    return {
+      index: completed,
+      label: language === "en" ? "Latest available PSE interval" : "Ostatni dostępny przedział PSE",
+    };
   }
   const published = points.findIndex(
     (point) => Date.parse(point.end) > now && (point.rcePlnMwh !== null || point.guidance !== null),
@@ -322,7 +354,14 @@ export function fallbackInterval(points: readonly Point[], now: number) {
   if (index < 0) return null;
   return {
     index,
-    label: points[index]?.rcePlnMwh != null ? "Opublikowana RCE" : "Prognoza Kompasu PSE",
+    label:
+      language === "en"
+        ? points[index]?.rcePlnMwh != null
+          ? "Published RCE"
+          : "PSE Energy Compass forecast"
+        : points[index]?.rcePlnMwh != null
+          ? "Opublikowana RCE"
+          : "Prognoza Kompasu PSE",
   };
 }
 

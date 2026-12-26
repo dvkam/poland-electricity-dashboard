@@ -1,3 +1,12 @@
+import {
+  useTranslation,
+  initialLanguage,
+  LanguageContext,
+  languageKey,
+  type Language,
+} from "./language";
+import { useLabels } from "./labels";
+import { sourceName } from "./sourceText";
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   Activity,
@@ -41,29 +50,23 @@ import { useDashboardDay } from "./useDashboardDay";
 import { useDashboardApi } from "./useDashboardApi";
 import { earliestDate, readingIndex, shareReadingHref } from "./readingLink";
 import {
-  dateLabel,
-  fallbackInterval,
   fuelSharePercent,
-  fullTime,
   intervalLabel,
-  generationIntervalLabel,
   guidanceHourInterval,
-  fuels,
   latestIndex,
   mwToGw,
-  numberLabel,
-  observationStatus,
   shiftDate,
-  tariffCopy,
   today,
 } from "./data";
 import type { Point, SourceId, Tariff } from "./data";
 
 function Mix({ point }: { point: Point | undefined }) {
+  const t = useTranslation();
+  const { fuels, numberLabel, generationIntervalLabel } = useLabels();
   return (
     <section className="panel mix-panel">
       <div className="panel-heading">
-        <h2>Produkcja według źródeł</h2>
+        <h2>{t("Produkcja według źródeł", "Generation by source")}</h2>
         <span className="small-tag">{point ? generationIntervalLabel(point) : "—"}</span>
       </div>
       <div className="mix-list">
@@ -88,10 +91,16 @@ function Mix({ point }: { point: Point | undefined }) {
         })}
       </div>
       <p className="chart-footnote">
-        Magazyny obejmują elektrownie szczytowo-pompowe i baterie, jeśli źródło podaje ich moc.{" "}
+        {t(
+          "Magazyny obejmują elektrownie szczytowo-pompowe i baterie, jeśli źródło podaje ich moc.",
+          "Storage includes pumped hydro and batteries where the source reports their output.",
+        )}{" "}
         {point?.pumpingMw == null
-          ? "Brak danych o poborze mocy na pompowanie wody."
-          : `Pompy pobierały średnio ${numberLabel(point.pumpingMw, 0)} MW.`}
+          ? t(
+              "Brak danych o poborze mocy na pompowanie wody.",
+              "No data on power used for pumping.",
+            )
+          : `${t("Pompy pobierały średnio", "Pumps drew an average of")} ${numberLabel(point.pumpingMw, 0)} MW.`}
       </p>
     </section>
   );
@@ -105,26 +114,32 @@ function TariffCard({
   origin: ViewState["origins"]["tariff"];
   dispatch: Dispatch;
 }) {
+  const t = useTranslation();
+  const { tariffCopy } = useLabels();
   const panel = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     if (tariff && panel.current) reveal(panel.current, origin ?? null);
   }, [tariff, origin]);
   const copy = tariff ? tariffCopy[tariff] : null;
   const choices: { key: Tariff; label: string }[] = [
-    { key: "G11", label: "G11 · jedna strefa" },
-    { key: "G12", label: "G12/G13 · strefy" },
-    { key: "dynamic", label: "Dynamiczna" },
-    { key: "PV", label: "Fotowoltaika" },
+    { key: "G11", label: t("G11 · jedna strefa", "G11 · single rate") },
+    { key: "G12", label: t("G12/G13 · strefy", "G12/G13 · time of use") },
+    { key: "dynamic", label: t("Dynamiczna", "Dynamic") },
+    { key: "PV", label: t("Fotowoltaika", "Solar") },
   ];
   return (
     <section className="panel tariff-panel" aria-labelledby="tariff-heading">
       <div className="panel-heading">
-        <h2 id="tariff-heading">RCE a rachunek za prąd</h2>
+        <h2 id="tariff-heading">{t("RCE a rachunek za prąd", "RCE and your electricity bill")}</h2>
         <span className="tariff-icon">
           <PlugZap size={25} />
         </span>
       </div>
-      <div className="tariff-choices" role="group" aria-label="Taryfa lub rozliczenie fotowoltaiki">
+      <div
+        className="tariff-choices"
+        role="group"
+        aria-label={t("Taryfa lub rozliczenie fotowoltaiki", "Electricity tariff or solar billing")}
+      >
         {choices.map((choice) => (
           <button
             type="button"
@@ -143,26 +158,34 @@ function TariffCard({
         ))}
       </div>
       <div className="tariff-explanation" ref={panel} aria-live="polite">
-        <h3>{copy?.title ?? "Co składa się na rachunek?"}</h3>
+        <h3>{copy?.title ?? t("Co składa się na rachunek?", "What makes up your bill?")}</h3>
         <p>
           {copy?.text ??
-            "Za energię płacisz według umowy ze sprzedawcą. Do tej kwoty dochodzą koszty dystrybucji, inne opłaty i podatki."}
+            t(
+              "Za energię płacisz według umowy ze sprzedawcą. Do tej kwoty dochodzą koszty dystrybucji, inne opłaty i podatki.",
+              "Your contract sets the price you pay for electricity. Your bill also includes distribution charges, other fees and taxes.",
+            )}
         </p>
         <span>
           <CircleHelp size={16} />
-          {copy?.note ?? "Grupę taryfową znajdziesz na fakturze za prąd."}
+          {copy?.note ??
+            t(
+              "Grupę taryfową znajdziesz na fakturze za prąd.",
+              "Your electricity bill lists your tariff code.",
+            )}
         </span>
       </div>
     </section>
   );
 }
 function Guidance({ point, dispatch }: { point: Point | undefined; dispatch: Dispatch }) {
+  const t = useTranslation();
   const advice = point?.guidance;
   const labels = [
-    "Zalecane korzystanie",
-    "Zwykłe korzystanie",
-    "Zalecane oszczędzanie",
-    "Wymagane ograniczenie",
+    t("Zalecane korzystanie", "Recommended time to use electricity"),
+    t("Zwykłe korzystanie", "Normal use"),
+    t("Zalecane oszczędzanie", "PSE recommends using less electricity"),
+    t("Wymagane ograniczenie", "Reduced use required"),
   ];
   return (
     <div className={`guidance guidance-${advice ?? "unknown"}`}>
@@ -170,20 +193,20 @@ function Guidance({ point, dispatch }: { point: Point | undefined; dispatch: Dis
       <div>
         <b>
           {advice === null || advice === undefined
-            ? "Brak wskazania na tę godzinę"
+            ? t("Brak wskazania na tę godzinę", "No guidance for this hour")
             : labels[advice]}
         </b>
         <span>
-          Energetyczny Kompas PSE
+          {t("Energetyczny Kompas PSE", "PSE Energy Compass")}
           {point &&
             advice != null &&
-            ` · Prognoza na ${intervalLabel(guidanceHourInterval(point))}`}
+            ` · ${t("Prognoza na", "Forecast for")} ${intervalLabel(guidanceHourInterval(point))}`}
         </span>
       </div>
       <CommandLink
         href={navigation.compass}
         external
-        label="Otwórz Energetyczny Kompas PSE"
+        label={t("Otwórz Energetyczny Kompas PSE", "Open the PSE Energy Compass")}
         command={{ type: "navigate", to: "compass" }}
         dispatch={dispatch}
       >
@@ -193,6 +216,38 @@ function Guidance({ point, dispatch }: { point: Point | undefined; dispatch: Dis
   );
 }
 export function App() {
+  const [language, setLanguage] = useState(initialLanguage);
+  useLayoutEffect(() => {
+    document.documentElement.lang = language;
+    document.title =
+      language === "pl"
+        ? "Prąd Polski | Produkcja energii, zapotrzebowanie i ceny RCE"
+        : "Prąd Polski | Electricity generation, demand and RCE prices in Poland";
+    document
+      .querySelector('meta[name="description"]')
+      ?.setAttribute(
+        "content",
+        language === "pl"
+          ? "Produkcja energii elektrycznej w Polsce, zapotrzebowanie, przepływy na granicach i ceny RCE. Dane PSE i Energy-Charts od 14 czerwca 2024 r."
+          : "Explore Poland’s electricity generation, demand, cross-border flows and RCE prices. PSE and Energy-Charts data since 14 June 2024.",
+      );
+  }, [language]);
+  return (
+    <LanguageContext value={language}>
+      <Dashboard language={language} setLanguage={setLanguage} />
+    </LanguageContext>
+  );
+}
+function Dashboard({
+  language,
+  setLanguage,
+}: {
+  language: Language;
+  setLanguage: (next: Language) => void;
+}) {
+  const t = useTranslation();
+  const { fullTime, dateLabel, generationIntervalLabel, observationStatus, fallbackInterval } =
+    useLabels();
   const { date, now, reading, preview, setPreview, selectReading, getPendingDate } =
     useDashboardDay();
   const currentDate = today(now);
@@ -211,7 +266,7 @@ export function App() {
     evidenceOpener.current = null;
   }, []);
   const { data, error, loading, refresh } = useDay(date);
-  const summary = useMemo(() => (data ? summarize(data.points, now) : null), [data, now]);
+  const summary = useMemo(() => (data ? summarize(data.points, now, t) : null), [data, now, t]);
   const availableDisclosures = useMemo(
     () => ({
       borders: summary !== null,
@@ -260,6 +315,14 @@ export function App() {
         return { ok: true };
       }
       switch (action.type) {
+        case "language.set":
+          setLanguage(action.language);
+          try {
+            localStorage.setItem(languageKey, action.language);
+          } catch {
+            // This session still works if browser storage is disabled.
+          }
+          break;
         case "date.set":
           return changeDate(action.date);
         case "date.previous":
@@ -350,6 +413,7 @@ export function App() {
       return { ok: true };
     },
     [
+      setLanguage,
       availableDisclosures,
       data,
       date,
@@ -366,6 +430,7 @@ export function App() {
   const followingLatest = selection === null;
   const snapshot = useMemo(
     () => ({
+      language,
       date,
       loading,
       error,
@@ -380,7 +445,7 @@ export function App() {
         ? { source: ui.evidence.mode === "source" ? ui.evidence.source : null }
         : null,
     }),
-    [data, date, error, followingLatest, latest, loading, selected, ui],
+    [data, language, date, error, followingLatest, latest, loading, selected, ui],
   );
   useDashboardApi(dispatch, snapshot);
   function evidence(event: TriggerClick, source?: SourceId) {
@@ -402,14 +467,14 @@ export function App() {
         command={{ type: "navigate", to: "overview" }}
         dispatch={dispatch}
       >
-        Przejdź do treści
+        {t("Przejdź do treści", "Skip to content")}
       </CommandLink>
       <header className="site-header">
         <div className="header-inner">
           <CommandLink
             className="brand"
             href={homeHref()}
-            label="Prąd Polski, strona główna"
+            label={t("Prąd Polski, strona główna", "Prąd Polski, home")}
             command={{ type: "navigate", to: "home" }}
             dispatch={dispatch}
           >
@@ -421,14 +486,14 @@ export function App() {
               <small>POLSKI</small>
             </span>
           </CommandLink>
-          <nav aria-label="Nawigacja główna">
+          <nav aria-label={t("Nawigacja główna", "Main navigation")}>
             <CommandLink
               className="nav-active"
               href={navigation.overview}
               command={{ type: "navigate", to: "overview" }}
               dispatch={dispatch}
             >
-              Przegląd
+              {t("Przegląd", "Overview")}
             </CommandLink>
             {data && (
               <CommandLink
@@ -436,18 +501,30 @@ export function App() {
                 command={{ type: "navigate", to: "stories" }}
                 dispatch={dispatch}
               >
-                Podsumowanie dnia
+                {t("Podsumowanie dnia", "Daily summary")}
               </CommandLink>
             )}
             <button type="button" data-command="evidence.open" onClick={(event) => evidence(event)}>
-              Dane i metodologia <ArrowUpRight size={14} />
+              {t("Dane i metodologia", "Data and methodology")} <ArrowUpRight size={14} />
             </button>
           </nav>
+          <button
+            type="button"
+            className="language-toggle"
+            data-command="language.set"
+            lang={t("en", "pl")}
+            aria-label={t("Switch to English", "Przełącz na polski")}
+            onClick={() =>
+              dispatch({ type: "language.set", language: language === "pl" ? "en" : "pl" })
+            }
+          >
+            {t("EN", "PL")}
+          </button>
         </div>
       </header>
       <main id="main" className="main" tabIndex={-1}>
         <div className="page-heading">
-          <h1>Energia elektryczna w Polsce</h1>
+          <h1>{t("Energia elektryczna w Polsce", "Electricity in Poland")}</h1>
           <div className="date-controls">
             <div className="date-picker">
               <button
@@ -456,13 +533,13 @@ export function App() {
                 disabled={date <= earliestDate}
                 data-command="date.previous"
                 onClick={() => dispatch({ type: "date.previous" })}
-                aria-label="Poprzedni dzień"
+                aria-label={t("Poprzedni dzień", "Previous day")}
               >
                 <ChevronLeft size={18} />
               </button>
               <CalendarDays size={17} />
               <label className="sr-only" htmlFor="selected-date">
-                Dzień danych
+                {t("Dzień danych", "Reading date")}
               </label>
               <input
                 ref={dateField}
@@ -501,7 +578,7 @@ export function App() {
                 disabled={date >= currentDate}
                 data-command="date.next"
                 onClick={() => dispatch({ type: "date.next" })}
-                aria-label="Następny dzień"
+                aria-label={t("Następny dzień", "Next day")}
               >
                 <ChevronRight size={18} />
               </button>
@@ -512,7 +589,7 @@ export function App() {
               data-command="date.today"
               onClick={() => dispatch({ type: "date.today" })}
             >
-              Dzisiaj
+              {t("Dzisiaj", "Today")}
             </button>
           </div>
         </div>
@@ -529,7 +606,12 @@ export function App() {
             ) : (
               data && (
                 <>
-                  <span>Brak zakończonych pomiarów produkcji i zapotrzebowania.</span>
+                  <span>
+                    {t(
+                      "Brak zakończonych pomiarów produkcji i zapotrzebowania.",
+                      "No completed generation or demand readings.",
+                    )}
+                  </span>
                   {fallback && <span className="muted">{fallback.label}</span>}
                 </>
               )
@@ -544,10 +626,10 @@ export function App() {
             onClick={() => dispatch({ type: "day.refresh" })}
           >
             <RefreshCw size={14} className={loading ? "spin" : ""} />
-            {loading && data ? "Odświeżanie…" : "Odśwież"}
+            {loading && data ? t("Odświeżanie…", "Refreshing…") : t("Odśwież", "Refresh")}
             {data && (
               <span>
-                Automatycznie co{" "}
+                {t("Automatycznie co", "Automatically every")}{" "}
                 {!error && data.sources.some((source) => source.revalidating) ? "5 s" : "5 min"}
               </span>
             )}
@@ -556,7 +638,11 @@ export function App() {
         {error && (
           <div className="error-banner" role="alert">
             <b>{error}</b>
-            {data && " Pokazujemy poprzednie dane z tego dnia."}
+            {data &&
+              t(
+                " Pokazujemy poprzednie dane z tego dnia.",
+                " Showing the previous readings for this date.",
+              )}
             <button
               type="button"
               data-command="day.retry"
@@ -565,16 +651,16 @@ export function App() {
                 dispatch({ type: "day.retry" });
               }}
             >
-              Spróbuj ponownie <ArrowRight size={15} />
+              {t("Spróbuj ponownie", "Try again")} <ArrowRight size={15} />
             </button>
           </div>
         )}
         {sourceIssues && sourceIssues.length > 0 && (
           <div className="warning-banner" role="status">
-            Błąd pobierania lub zapisu danych:{" "}
-            {sourceIssues.map((source) => source.name).join(", ")}.
+            {t("Błąd pobierania lub zapisu danych:", "Could not fetch or save data from:")}{" "}
+            {sourceIssues.map((source) => t(source.name, sourceName(source))).join(", ")}.
             <button type="button" data-command="evidence.open" onClick={(event) => evidence(event)}>
-              Sprawdź źródła <ArrowUpRight size={14} />
+              {t("Sprawdź źródła", "Check sources")} <ArrowUpRight size={14} />
             </button>
           </div>
         )}
@@ -583,15 +669,23 @@ export function App() {
             <span className="loading-orbit">
               <Zap size={32} />
             </span>
-            <h2>Pobieranie danych za {dateLabel(date)}</h2>
-            <span>Pierwsze pobranie może potrwać kilkadziesiąt sekund.</span>
+            <h2>
+              {t("Pobieranie danych za", "Loading data for")} {dateLabel(date)}
+            </h2>
+            <span>
+              {t(
+                "Pierwsze pobranie może potrwać kilkadziesiąt sekund.",
+                "The first request can take up to a minute.",
+              )}
+            </span>
           </div>
         )}
         {data && (
           <>
             <div className="snapshot-heading">
               <span>
-                Wybrany kwadrans <b>{point ? intervalLabel(point) : "—"}</b>
+                {t("Wybrany kwadrans", "Selected interval")}{" "}
+                <b>{point ? intervalLabel(point) : "—"}</b>
                 <span className="snapshot-date">{dateLabel(date)}</span>
               </span>
               <div className="snapshot-actions">
@@ -603,7 +697,7 @@ export function App() {
                     dispatch={dispatch}
                     external
                   >
-                    Udostępnij odczyt <Link2 size={14} />
+                    {t("Udostępnij odczyt", "Share reading")} <Link2 size={14} />
                   </CommandLink>
                 )}
                 <button
@@ -613,31 +707,32 @@ export function App() {
                   data-command="interval.latest"
                   onClick={() => dispatch({ type: "interval.latest" })}
                 >
-                  {fallback?.label ?? "Ostatni pomiar"} <ArrowRight size={14} />
+                  {fallback?.label ?? t("Ostatni pomiar", "Latest reading")}{" "}
+                  <ArrowRight size={14} />
                 </button>
               </div>
             </div>
             <div className="stats-grid">
               <Stat
-                title="Zapotrzebowanie"
+                title={t("Zapotrzebowanie", "Demand")}
                 value={mwToGw(point?.demandMw)}
                 digits={2}
                 unit="GW"
-                detail="Moc pobierana z sieci"
+                detail={t("Moc pobierana z sieci", "Power drawn from the grid")}
                 icon={<Activity size={19} />}
                 period={point ? generationIntervalLabel(point) : undefined}
                 source="generation"
                 onOpen={evidence}
               />
               <Stat
-                title="Produkcja netto"
+                title={t("Produkcja netto", "Net generation")}
                 value={mwToGw(point?.generationMw)}
                 digits={2}
                 unit="GW"
                 detail={
                   point?.generationStart && point.generationMw === null
-                    ? "Brak pełnych danych o produkcji"
-                    : "Produkcja publiczna · Energy-Charts"
+                    ? t("Brak pełnych danych o produkcji", "Incomplete generation data")
+                    : t("Produkcja publiczna · Energy-Charts", "Public generation · Energy-Charts")
                 }
                 icon={<Zap size={19} />}
                 period={point ? generationIntervalLabel(point) : undefined}
@@ -645,11 +740,11 @@ export function App() {
                 onOpen={evidence}
               />
               <Stat
-                title="Udział OZE"
+                title={t("Udział OZE", "Renewable share")}
                 value={point?.renewablePercent ?? null}
                 digits={1}
                 unit="%"
-                detail="W produkcji netto · Energy-Charts"
+                detail={t("W produkcji netto · Energy-Charts", "Of net generation · Energy-Charts")}
                 icon={<Leaf size={19} />}
                 tone="renewable"
                 period={point ? generationIntervalLabel(point) : undefined}
@@ -657,12 +752,16 @@ export function App() {
                 onOpen={evidence}
               />
               <Stat
-                title="Rynkowa cena energii"
+                title={t("Rynkowa cena energii", "Market price")}
                 value={point?.rcePlnMwh ?? null}
                 digits={2}
-                unit="zł/MWh"
-                detail="RCE · bez opłat i podatków"
-                icon={<span className="currency-icon">zł</span>}
+                unit={t("zł/MWh", "PLN/MWh")}
+                detail={t("RCE · bez opłat i podatków", "RCE · excludes fees and taxes")}
+                icon={
+                  <span className="currency-icon" aria-hidden="true">
+                    {t("zł", "PLN")}
+                  </span>
+                }
                 source="prices"
                 onOpen={evidence}
               />
@@ -696,7 +795,9 @@ export function App() {
               <div>
                 <Database size={19} />
                 <span>
-                  <b>Dane za {dateLabel(date)}</b>
+                  <b>
+                    {t("Dane za", "Data for")} {dateLabel(date)}
+                  </b>
                   <small>PSE · Energy-Charts · Fraunhofer ISE · ENTSO-E</small>
                 </span>
               </div>
@@ -706,7 +807,7 @@ export function App() {
                 data-command="csv.download"
                 onClick={() => dispatch({ type: "csv.download" })}
               >
-                <ArrowDownToLine size={16} /> Pobierz CSV
+                <ArrowDownToLine size={16} /> {t("Pobierz CSV", "Download CSV")}
               </button>
               <button
                 type="button"
@@ -714,7 +815,7 @@ export function App() {
                 data-command="evidence.open"
                 onClick={(event) => evidence(event)}
               >
-                Sprawdź metodologię <ArrowUpRight size={15} />
+                {t("Sprawdź metodologię", "View methodology")} <ArrowUpRight size={15} />
               </button>
             </div>
           </>
@@ -722,8 +823,8 @@ export function App() {
       </main>
       {(data || !loading) && (
         <footer className="footer">
-          <span>Prąd Polski · Niezależny projekt</span>
-          <span>Dane wstępne · Czas polski</span>
+          <span>{t("Prąd Polski · Niezależny projekt", "Prąd Polski · Independent project")}</span>
+          <span>{t("Dane wstępne · Czas polski", "Preliminary data · Warsaw time")}</span>
         </footer>
       )}
       <Evidence
