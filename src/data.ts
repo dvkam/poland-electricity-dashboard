@@ -116,12 +116,12 @@ const timeFormatter = new Intl.DateTimeFormat("pl-PL", {
   hour: "2-digit",
   minute: "2-digit",
 });
-export const fullTime = (iso: string) =>
-  new Intl.DateTimeFormat("pl-PL", {
-    timeZone: "Europe/Warsaw",
-    dateStyle: "medium",
-    timeStyle: "long",
-  }).format(new Date(iso));
+const fullTimeFormatter = new Intl.DateTimeFormat("pl-PL", {
+  timeZone: "Europe/Warsaw",
+  dateStyle: "medium",
+  timeStyle: "long",
+});
+export const fullTime = (iso: string) => fullTimeFormatter.format(new Date(iso));
 const offsetFormatter = new Intl.DateTimeFormat("en-GB", {
   timeZone: "Europe/Warsaw",
   timeZoneName: "shortOffset",
@@ -227,32 +227,38 @@ export function sourceDeliveryStatus(source: Source): SourceDeliveryStatus {
   }
   return { kind: "live", label: "Odpowiedź źródła" };
 }
-export const numberLabel = (value: number | null, digits = 1) =>
-  value === null
-    ? "—"
-    : new Intl.NumberFormat("pl-PL", {
-        maximumFractionDigits: digits,
-        minimumFractionDigits: digits,
-      }).format(value);
-export const today = (now = Date.now()) =>
-  new Intl.DateTimeFormat("en-CA", {
-    timeZone: "Europe/Warsaw",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(new Date(now));
+const numberFormats = new Map<number, Intl.NumberFormat>();
+export function numberLabel(value: number | null, digits = 1) {
+  if (value === null) return "—";
+  let formatter = numberFormats.get(digits);
+  if (!formatter) {
+    formatter = new Intl.NumberFormat("pl-PL", {
+      maximumFractionDigits: digits,
+      minimumFractionDigits: digits,
+    });
+    numberFormats.set(digits, formatter);
+  }
+  return formatter.format(value);
+}
+const warsawDate = new Intl.DateTimeFormat("en-CA", {
+  timeZone: "Europe/Warsaw",
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+});
+export const today = (now = Date.now()) => warsawDate.format(new Date(now));
 export function shiftDate(date: string, days: number): string {
   const result = new Date(date + "T12:00:00Z");
   result.setUTCDate(result.getUTCDate() + days);
   return result.toISOString().slice(0, 10);
 }
-export const dateLabel = (date: string) =>
-  new Intl.DateTimeFormat("pl-PL", {
-    day: "numeric",
-    month: "long",
-    year: "numeric",
-    timeZone: "Europe/Warsaw",
-  }).format(new Date(date + "T12:00:00Z"));
+const longDate = new Intl.DateTimeFormat("pl-PL", {
+  day: "numeric",
+  month: "long",
+  year: "numeric",
+  timeZone: "Europe/Warsaw",
+});
+export const dateLabel = (date: string) => longDate.format(new Date(date + "T12:00:00Z"));
 
 export function completedGeneration(point: Point, now: number): boolean {
   const hasReading =

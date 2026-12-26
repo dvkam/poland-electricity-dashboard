@@ -5,76 +5,14 @@ import { parseArgs } from "node:util";
 import { brotliCompressSync, constants, gzipSync } from "node:zlib";
 import { chromium } from "@playwright/test";
 import type { Browser, CDPSession, Page, Request } from "@playwright/test";
-import { z } from "zod/mini";
+import { daySchema } from "../src/data.ts";
 
-const nullableNumber = z.nullable(z.number());
-const timestamp = z.iso.datetime({ offset: true });
-const borderCodes = ["DE", "CZ", "SK", "UA", "LT", "SE"] as const;
-const daySchema = z.object({
-  schemaVersion: z.literal(1),
-  date: z.string(),
-  timezone: z.literal("Europe/Warsaw"),
-  generatedAt: timestamp,
-  sources: z.array(
-    z.object({
-      id: z.enum(["generation", "flows", "prices", "guidance"]),
-      name: z.string(),
-      url: z.url(),
-      endpoint: z.url(),
-      note: z.string(),
-      fetchedAt: z.nullable(timestamp),
-      providerGeneratedAt: z.optional(z.nullable(timestamp)),
-      cached: z.boolean(),
-      revalidating: z.optional(z.boolean()),
-      error: z.nullable(z.string()),
-    }),
-  ),
-  points: z
-    .array(
-      z.object({
-        start: timestamp,
-        end: timestamp,
-        generationStart: z.nullable(timestamp),
-        generationEnd: z.nullable(timestamp),
-        generation: z.object({
-          coal: nullableNumber,
-          lignite: nullableNumber,
-          gas: nullableNumber,
-          wind: nullableNumber,
-          solar: nullableNumber,
-          hydro: nullableNumber,
-          biomass: nullableNumber,
-          storage: nullableNumber,
-          other: nullableNumber,
-        }),
-        generationMw: nullableNumber,
-        demandMw: nullableNumber,
-        renewablePercent: nullableNumber,
-        pumpingMw: nullableNumber,
-        netImportMw: nullableNumber,
-        flows: z.array(
-          z.object({
-            country: z.enum(borderCodes),
-            from: z.string(),
-            to: z.string(),
-            mw: nullableNumber,
-            signedImportMw: nullableNumber,
-            importMw: z.optional(nullableNumber),
-            exportMw: z.optional(nullableNumber),
-            importPublishedAt: z.optional(z.nullable(timestamp)),
-            exportPublishedAt: z.optional(z.nullable(timestamp)),
-            kind: z.literal("physical"),
-            publishedAt: z.nullable(timestamp),
-          }),
-        ),
-        rcePlnMwh: nullableNumber,
-        pricePublishedAt: z.nullable(timestamp),
-        guidance: z.nullable(z.int().check(z.gte(0), z.lte(3))),
-        guidancePublishedAt: z.nullable(timestamp),
-      }),
-    )
-    .check(z.minLength(92), z.maxLength(100)),
-});
+function parseDay(text: string, date: string) {
+  const day = daySchema.parse(JSON.parse(text));
+  if (day.date !== date || day.sources.length !== 4)
+    throw new Error(`Incomplete or mismatched response for ${date}`);
+  return day;
+}
 
 const { values } = parseArgs({
   options: {
@@ -96,7 +34,9 @@ if (values.help) {
   console.log(`node tests/profile-dashboard.ts [--url http://127.0.0.1:8088]
     [--compareUrl http://127.0.0.1:8089] [--batches 5]
     [--date 2026-10-25] [--history 2026-11-17] [--runs 5] [--apiRuns 20]
-    [--apiStages] [--traceDir /tmp/traces] [--json]`);
+    [--apiStages] [--traceDir /tmp/traces] [--json]
+--apiStages runs a separate, disposable API container using the running
+Compose API image. It contacts live feeds directly, without the web proxy.`);
   process.exit(0);
 }
 
@@ -161,7 +101,9 @@ function summarizeSamples(samples: number[]) {
   return {
     n: samples.length,
     p50: percentile(samples, 50),
+    p90: percentile(samples, 90),
     p95: percentile(samples, 95),
+    p99: percentile(samples, 99),
     min: Number(Math.min(...samples).toFixed(2)),
     max: Number(Math.max(...samples).toFixed(2)),
   };
@@ -173,6 +115,7 @@ async function measureApiWarm(baseUrl: string, dates: string[], count: number) {
     {
       quarters: number;
       failures: number;
+      sourceErrors: number;
       rawBytes: number;
       gzipBytes: number;
       br5Bytes: number;
@@ -187,15 +130,18 @@ async function measureApiWarm(baseUrl: string, dates: string[], count: number) {
     const endpoint = `${baseUrl}/api/v1/day?date=${date}`;
     const warmup = await fetch(endpoint, { headers: { "Accept-Encoding": "gzip" } });
     if (!warmup.ok) throw new Error(`Warmup failed for ${date}: ${warmup.status}`);
-    const text = await warmup.text();
+    // The first fetch may populate the disk cache and return cached=false.
+    parseDay(await warmup.text(), date);
+    const reference = await fetch(endpoint, { headers: { "Accept-Encoding": "gzip" } });
+    if (!reference.ok) throw new Error(`Reference failed for ${date}: ${reference.status}`);
+    const text = await reference.text();
     const rawBuf = Buffer.from(text, "utf8");
     const gzipBuf = gzipSync(rawBuf, { level: 5 });
     const br5Buf = brotliCompressSync(rawBuf, {
       params: { [constants.BROTLI_PARAM_QUALITY]: 5 },
     });
 
-    const parsedJson: unknown = JSON.parse(text);
-    const parsedDay = daySchema.parse(parsedJson);
+    const parsedDay = parseDay(text, date);
 
     let failures = 0;
     const identitySamples: number[] = [];
@@ -208,14 +154,14 @@ async function measureApiWarm(baseUrl: string, dates: string[], count: number) {
       const resId = await fetch(endpoint, { headers: { "Accept-Encoding": "identity" } });
       const bodyId = await resId.text();
       const t1 = performance.now();
-      if (!resId.ok || bodyId.length !== text.length) failures++;
+      if (!resId.ok || bodyId !== text) failures++;
       else identitySamples.push(t1 - t0);
 
       const t2 = performance.now();
       const resGz = await fetch(endpoint, { headers: { "Accept-Encoding": "gzip" } });
       const bodyGz = await resGz.text();
       const t3 = performance.now();
-      if (!resGz.ok || bodyGz.length !== text.length) failures++;
+      if (!resGz.ok || bodyGz !== text) failures++;
       else gzipSamples.push(t3 - t2);
 
       const tp0 = performance.now();
@@ -233,6 +179,7 @@ async function measureApiWarm(baseUrl: string, dates: string[], count: number) {
     results[date] = {
       quarters: parsedDay.points.length,
       failures,
+      sourceErrors: parsedDay.sources.filter((s) => s.error !== null).length,
       rawBytes: rawBuf.length,
       gzipBytes: gzipBuf.length,
       br5Bytes: br5Buf.length,
@@ -409,6 +356,7 @@ async function runInteractions(
   // 1. Keyboard selection (10 steps)
   const slider = page.locator("#timeline-slider");
   await slider.focus();
+  await slider.press("End");
   const keyboardSteps: number[] = [];
   for (let i = 0; i < 10; i++) {
     const t0 = performance.now();
@@ -417,6 +365,9 @@ async function runInteractions(
       () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())),
     );
     keyboardSteps.push(performance.now() - t0);
+    const state = await page.evaluate(() => window.dashboard.getState());
+    if (state.selectedInterval !== state.intervalCount - i - 2)
+      throw new Error("Keyboard selection did not advance");
   }
 
   // 2. Drag selection across 20 steps on slider
@@ -483,7 +434,11 @@ async function runInteractions(
     { timeout: 30_000 },
   );
   await page.getByLabel("Dzień danych").fill(historyDate);
-  await histResponse;
+  if (!(await histResponse).ok()) throw new Error("Historical request failed");
+  await page.waitForFunction((date) => {
+    const state = window.dashboard.getState();
+    return state.date === date && !state.loading && !state.error && state.intervalCount > 0;
+  }, historyDate);
   await page.locator("#timeline-slider").waitFor({ timeout: 20_000 });
   await page.evaluate(
     () =>
@@ -537,26 +492,60 @@ async function waitApiHealthy(baseUrl: string) {
   throw new Error(`API at ${baseUrl} did not become healthy`);
 }
 
-async function measureApiStages(baseUrl: string, dates: string[]) {
+async function measureApiStages(dates: string[]) {
+  // Only inspect the existing service. Docker assigns a new container ID,
+  // writable layer and loopback port, with no inherited mounts or volumes.
+  const docker = (...args: string[]) => execFileSync("docker", args, { encoding: "utf8" }).trim();
+  const image = docker("compose", "images", "-q", "api");
+  if (!image || image.includes("\n")) throw new Error("Start one Compose API service first");
+  const id = docker("run", "-d", "--pull=never", "-p", "127.0.0.1::8080", image);
+  try {
+    const ready = async () => {
+      const url = "http://" + docker("port", id, "8080/tcp");
+      await waitApiHealthy(url);
+      return url;
+    };
+    const restart = () => {
+      docker("restart", id);
+      return ready();
+    };
+    const ageCache = () => {
+      // Only age the active files for the benchmark days in this disposable container.
+      const paths = dates.flatMap((date) =>
+        ["generation-v2", "prices", "guidance", "flows"].map(
+          (feed) => `/data/${feed}-${date}.json`,
+        ),
+      );
+      docker(
+        "exec",
+        id,
+        "sed",
+        "-i",
+        "-E",
+        's/"fetchedAt":[0-9.]+/"fetchedAt":1/;s/"retrievedAt":"[^"]*"/"retrievedAt":"1970-01-01T00:00:01Z"/',
+        ...paths,
+      );
+    };
+    return await collectStages(await ready(), dates, restart, ageCache);
+  } finally {
+    docker("rm", "-f", "-v", id);
+  }
+}
+
+async function collectStages(
+  baseUrl: string,
+  dates: string[],
+  restart: () => Promise<string>,
+  ageCache: () => void,
+) {
   const coldFetch: Record<string, { ms: number; quarters: number; errors: number }> = {};
   const diskAssembly: Record<string, { ms: number; quarters: number; errors: number }> = {};
   const staleRefresh: Record<
     string,
-    { initialMs: number; revalidatingCount: number; settleMs: number }
+    { initialMs: number; revalidatingCount: number; settleMs: number | null; errors: number }
   > = {};
 
-  // 1. Cold upstream fetch: clear /data, restart api
-  execFileSync("docker", [
-    "compose",
-    "exec",
-    "-T",
-    "api",
-    "sh",
-    "-c",
-    "rm -rf /data/* /data/.[!.]* /data/..?* 2>/dev/null || true",
-  ]);
-  execFileSync("docker", ["compose", "restart", "api"]);
-  await waitApiHealthy(baseUrl);
+  // The new instance has no disk cache.
   for (const date of dates) {
     const t0 = performance.now();
     const res = await fetch(`${baseUrl}/api/v1/day?date=${date}`, {
@@ -564,7 +553,7 @@ async function measureApiStages(baseUrl: string, dates: string[]) {
     });
     const text = await res.text();
     const ms = Number((performance.now() - t0).toFixed(2));
-    const parsed = daySchema.parse(JSON.parse(text));
+    const parsed = parseDay(text, date);
     coldFetch[date] = {
       ms,
       quarters: parsed.points.length,
@@ -573,8 +562,7 @@ async function measureApiStages(baseUrl: string, dates: string[]) {
   }
 
   // 2. Disk-backed cold assembly: restart api while preserving /data
-  execFileSync("docker", ["compose", "restart", "api"]);
-  await waitApiHealthy(baseUrl);
+  baseUrl = await restart();
   for (const date of dates) {
     const t0 = performance.now();
     const res = await fetch(`${baseUrl}/api/v1/day?date=${date}`, {
@@ -582,7 +570,7 @@ async function measureApiStages(baseUrl: string, dates: string[]) {
     });
     const text = await res.text();
     const ms = Number((performance.now() - t0).toFixed(2));
-    const parsed = daySchema.parse(JSON.parse(text));
+    const parsed = parseDay(text, date);
     diskAssembly[date] = {
       ms,
       quarters: parsed.points.length,
@@ -590,42 +578,43 @@ async function measureApiStages(baseUrl: string, dates: string[]) {
     };
   }
 
-  // 3. Stale refresh: age fetchedAt in /data, restart api, measure immediate + settle
-  execFileSync("docker", [
-    "compose",
-    "exec",
-    "-T",
-    "api",
-    "sh",
-    "-c",
-    `find /data -type f -name '*.json' -exec sed -i -E 's/"fetchedAt":[0-9.]+/"fetchedAt":1/g' {} +`,
-  ]);
-  execFileSync("docker", ["compose", "restart", "api"]);
-  await waitApiHealthy(baseUrl);
+  const incomplete = dates.filter((date) => coldFetch[date]!.errors || diskAssembly[date]!.errors);
+  if (incomplete.length) {
+    return {
+      coldFetch,
+      diskAssembly,
+      staleRefresh,
+      skippedStale: `Missing feeds for ${incomplete.join(", ")}`,
+    };
+  }
+  ageCache();
+  baseUrl = await restart();
   for (const date of dates) {
     const t0 = performance.now();
     const firstRes = await fetch(`${baseUrl}/api/v1/day?date=${date}`, {
       headers: { "Accept-Encoding": "gzip" },
     });
-    const firstParsed = daySchema.parse(JSON.parse(await firstRes.text()));
+    const firstParsed = parseDay(await firstRes.text(), date);
     const initialMs = Number((performance.now() - t0).toFixed(2));
     const revalidatingCount = firstParsed.sources.filter((s) => s.revalidating === true).length;
 
+    let errors = firstParsed.sources.filter((s) => s.error !== null).length;
     let settled = revalidatingCount === 0;
-    let settleMs = initialMs;
-    const deadline = performance.now() + 30_000;
+    let settleMs: number | null = null;
+    const deadline = performance.now() + 45_000;
     while (!settled && performance.now() < deadline) {
       await new Promise((resolve) => setTimeout(resolve, 250));
       const pollRes = await fetch(`${baseUrl}/api/v1/day?date=${date}`, {
         headers: { "Accept-Encoding": "gzip" },
       });
-      const pollParsed = daySchema.parse(JSON.parse(await pollRes.text()));
+      const pollParsed = parseDay(await pollRes.text(), date);
       if (pollParsed.sources.every((s) => s.revalidating !== true)) {
+        errors = pollParsed.sources.filter((s) => s.error !== null).length;
         settled = true;
         settleMs = Number((performance.now() - t0).toFixed(2));
       }
     }
-    staleRefresh[date] = { initialMs, revalidatingCount, settleMs };
+    staleRefresh[date] = { initialMs, revalidatingCount, settleMs, errors };
   }
 
   return { coldFetch, diskAssembly, staleRefresh };
@@ -710,7 +699,7 @@ async function main() {
   const apiDates = ["2026-03-29", "2026-11-17", "2026-10-25"];
   if (values.traceDir) mkdirSync(values.traceDir, { recursive: true });
 
-  const apiStages = values.apiStages ? await measureApiStages(baseUrl, apiDates) : undefined;
+  const apiStages = values.apiStages ? await measureApiStages(apiDates) : undefined;
   const apiSummary = await measureApiWarm(baseUrl, apiDates, apiRuns);
 
   const browser = await chromium.launch({ channel: "chromium" });
@@ -726,10 +715,11 @@ async function main() {
       }
 
       for (let b = 0; b < batches; b++) {
-        for (const [label, targetUrl] of [
+        const targets = [
           ["baseline", compareUrl],
           ["after", baseUrl],
-        ] as const) {
+        ] as const;
+        for (const [label, targetUrl] of b % 2 === 0 ? targets : targets.toReversed()) {
           for (const profile of profiles) {
             const tracePrefix =
               values.traceDir && b === 0 ? `${values.traceDir}/${label}` : undefined;
