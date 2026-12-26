@@ -1,11 +1,14 @@
 # Source freshness and snapshot recovery
 
-The backend writes two kinds of JSON files in `DATA_DIR`:
+Back up the entire flat `DATA_DIR`, including file modification times. Each feed has an active cache file per day (for example `prices-2026-10-25.json`) and a timestamped snapshot for each saved retrieval. After compaction, `archive-retention-index.json` records the retrievals represented by the remaining snapshots.
 
-- the active cache, for example `prices-2026-10-25.json`;
-- an immutable snapshot for every successful retrieval, for example `prices-2026-10-25.json.1797731752.526294-abcd.json`.
+Version 2 envelopes store `fetchedAt`, `retrievedAt`, a payload digest, source attribution and the decoded provider JSON. Serializing the JSON again can change its bytes. The API, monitor and restore tool reject missing or mismatched v2 digests, invalid fetch times or conflicting retrieval timestamps. Earlier envelopes with only `fetchedAt` and `payload` still work. For a raw provider file, its modification time supplies the retrieval time.
 
-Version 2 envelopes contain `fetchedAt`, `retrievedAt`, the payload digest, source attribution (name, home page, endpoint and caveat), and the unchanged raw payload. The API, monitor and restore tool all reject version 2 envelopes with a missing or mismatched digest, an invalid fetch time or conflicting retrieval timestamps. Earlier unversioned envelopes with just `fetchedAt` and `payload` still work. For a raw provider JSON file with no envelope, the file modification time is the only retrieval timestamp available. Preserve it when copying backups.
+## Monthly generation files
+
+`generation-v2-YYYY-MM-DD.json` can contain a daily v2 object or an [optional monthly chart](../README.md#optional-monthly-chart) array. The latter preserves the entire month. The archive counts all original timestamps, while the dashboard selects the requested Warsaw day. Changes elsewhere in the month also change the digest. The same chart saved for different dates occupies separate space because compaction groups by feed, date and digest.
+
+The archive tool can inspect and restore either format. The API and its freshness monitor require `ENERGY_CHARTS_FALLBACK=1` to use saved chart readings, even for read-only replay. A monthly endpoint in the source metadata identifies a past fallback retrieval. It says nothing about current API availability.
 
 ## Container readiness
 
@@ -15,13 +18,15 @@ Keep a separate monitor on `GET /api/health` for publication delays and archive 
 
 ## Freshness monitor
 
-`GET /api/health` keeps the top-level service status independent of upstream availability and adds a `sources` object. It reports, per feed:
+Cache entries expire after five minutes for today and yesterday in Warsaw, and after six hours for older dates. A request can return saved readings while the provider refreshes. HTTP 429 or 503 with a valid `Retry-After` delays retries. A monthly chart retry deadline applies across dates using that chart and leaves the daily API eligible for requests.
 
-- `lastSuccessfulFetch` and the retry state (`retry.active`, `retryAfter`, `reason`);
-- `latestCompleteInterval` — the newest interval with complete source coverage in the active cache;
-- disk use (`cacheBytes`, `archiveBytes`, `totalBytes`) and archive growth over 24 hours and 7 days;
-- payload retention counts (`distinctPayloadEditions`, `duplicatePayloads`, `duplicateBytes`);
-- observed publication-delay percentiles and the active alert thresholds.
+The `sources` object in `GET /api/health` reports the following per feed.
+
+- `lastSuccessfulFetch` and the retry state (`retry.active`, `retryAfter`, `reason`)
+- `latestCompleteInterval` — the newest interval with complete source coverage in the active cache
+- disk use (`cacheBytes`, `archiveBytes`, `totalBytes`) and archive growth over 24 hours and 7 days
+- payload retention counts (`distinctPayloadEditions`, `duplicatePayloads`, `duplicateBytes`)
+- observed publication-delay percentiles and the active alert thresholds
 
 The monitor scans the archive in a worker thread for each health request so retry state is current. The monitor and compactor process one JSON payload at a time and retain metadata per file. Scan time still scales with total archive size. Growth counts retained snapshot bytes by retrieval time. Disk totals cover readable feed files and exclude the shared retention index and filesystem overhead. An intact envelope whose rows fail the service's date or format checks counts toward disk use only. It cannot update the latest successful fetch, interval or delay baseline.
 
@@ -35,36 +40,44 @@ External monitoring should alert when `sources.status` is `warning` or `critical
 
 Retain every distinct payload edition. A changed reading or corrected upstream revision is never overwritten or deleted. Exact duplicate payloads carry no new readings, so they may be compacted after their retrieval times and attribution are indexed.
 
-The running service compacts duplicates once a day in a worker thread (never in `ARCHIVE_READ_ONLY` replay mode). Run the same compaction manually for an immediate cleanup or against a copied backup:
+The service compacts duplicates daily in a worker thread, except during read-only replay. For manual compaction, stop the backend or use a working copy. Keep an untouched backup. From the repository root, build the host tools and inspect the copy before compacting it.
 
 ```sh
-/app/archive-tool compact /data
+(cd backend && opam exec -- dune build bin/archive_tool.exe bin/main.exe)
+backend/_build/default/bin/archive_tool.exe report /tmp/archive-copy
+backend/_build/default/bin/archive_tool.exe compact /tmp/archive-copy
 ```
 
-The command writes `archive-retention-index.json` before deleting duplicates. For every feed/date/digest edition the index records the retained latest-retrieval snapshot, every retrieval time (including fractions of a second), retrieval count, and source attribution. Keeping the newest duplicate lets recovery follow a provider revert to an earlier payload. Repeated compactions merge the existing index rather than dropping earlier retrieval times or editions. When a source changes while its payload stays the same, `sourceHistory` groups retrieval times by the original attribution. With a single attribution, `source` applies to every retrieval. The active cache and all distinct editions stay in place.
+The API container provides the same tool at `/app/archive-tool`. The command writes `archive-retention-index.json` before deleting duplicates. For every feed/date/digest edition the index records the retained latest-retrieval snapshot, every retrieval time (including fractions of a second), retrieval count, and source attribution. Keeping the newest duplicate lets recovery follow a provider revert to an earlier payload. Repeated compactions merge the existing index rather than dropping earlier retrieval times or editions. When a source changes while its payload stays the same, `sourceHistory` groups retrieval times by the original attribution. With a single attribution, `source` applies to every retrieval. The active cache and all distinct editions stay in place.
 
-Before deleting duplicates, compaction checks that the index records the retained file’s retrieval time and source together. It accepts both rounded microseconds and the truncated microseconds written by older versions. A mismatch stops compaction without changing the index or snapshots. An unreadable or structurally malformed index also causes the report command to fail and the health endpoint to return HTTP 503. Restore the intact index from backup before retrying. Rebuilding an index from already compacted files alone cannot recover earlier retrieval times. Run manual compaction on a copy or with the backend stopped.
+Before deleting duplicates, compaction checks that the index records the retained file’s retrieval time and source together. It accepts both rounded microseconds and the truncated microseconds written by older versions. A mismatch stops compaction without changing the index or snapshots. An unreadable or structurally malformed index also causes the report command to fail and the health endpoint to return HTTP 503. Restore the intact index from backup before retrying. Rebuilding an index from already compacted files alone cannot recover earlier retrieval times.
 
 ## Restore a backup
 
-Use a backup copied from the flat `DATA_DIR`. The target must be empty so exactly one service instance owns the recovered cache:
+The following example restores the Warsaw date 25 October 2026 from `/backup/data`. Use a new, empty target directory. Run the host commands from the repository root with the [development dependencies](../README.md#run-locally) and Python 3.11+ installed.
 
 ```sh
+(cd backend && opam exec -- dune build bin/archive_tool.exe bin/main.exe)
 mkdir /tmp/recovered-data
-/app/archive-tool restore /backup/data /tmp/recovered-data 2026-10-25
+backend/_build/default/bin/archive_tool.exe restore /backup/data /tmp/recovered-data 2026-10-25
 ```
 
-For each feed the tool selects the active backup file if it passes the service's checks, otherwise the newest valid archived snapshot for that date. Envelopes whose recorded `payloadDigest` does not match their payload are rejected as corrupt rather than restored. It writes exactly the four canonical cache files, compares the restored payload digest, raw row count and API retrieval timestamp with the selected backup, validates each payload with the production reader, prints `verified: true` only when all four comparisons pass, and reports `recoverySeconds` plus restored `storageBytes`. Do not use the target unless the report is verified.
+For each of the four feeds, the tool prefers the valid active file. Otherwise it selects the newest valid archived snapshot for the date. It writes the canonical cache files and compares their digests, raw row counts and API retrieval timestamps with the selected backup files. The production reader validates each payload. Check `recoverySeconds` and `storageBytes`. **Stop unless the command succeeds and reports `"verified": true`.**
 
-A normal backend treats an old restored cache as stale and revalidates it against the live provider, which is correct for disaster recovery but wrong for a point-in-time audit. For the verification service, start exactly one backend in read-only archive mode so upstream revisions cannot replace the restored edition:
+In the first terminal, start one read-only backend to prevent live updates from replacing the recovered edition. For a permitted monthly chart replay, also set `ENERGY_CHARTS_FALLBACK=1` in that terminal.
 
 ```sh
-ARCHIVE_READ_ONLY=1 DATA_DIR=/tmp/recovered-data /app/server
-curl -fsS 'http://127.0.0.1:8080/api/v1/day?date=2026-10-25' > restored-day.json
-python3 tests/verify_source.py restored-day.json tests/source-records
+ARCHIVE_READ_ONLY=1 DATA_DIR=/tmp/recovered-data HOST=127.0.0.1 PORT=18080 backend/_build/default/bin/main.exe
 ```
 
-When the point of recovery is to resume live service rather than audit an immutable edition, omit `ARCHIVE_READ_ONLY`; normal freshness rules then revalidate old days against the provider.
+In a second terminal, compare the response against the files just restored. The verifier accepts raw provider JSON and archive envelopes.
+
+```sh
+curl -fsS 'http://127.0.0.1:18080/api/v1/day?date=2026-10-25' > restored-day.json
+python3 -B tests/verify_source.py restored-day.json /tmp/recovered-data
+```
+
+Stop the verification server before resuming live service. Omit `ARCHIVE_READ_ONLY` when you want normal refreshes. The recovered directory contains only one day's active files. Keep the original archive and index for historical recovery.
 
 ## Reproduce the offline recovery drill
 
@@ -77,9 +90,9 @@ python3 -B tests/archive_drill.py
 
 The drill creates a temporary archive-only backup with two stale retrievals per feed, measures duplicates, compacts them and restores one day. It starts one read-only backend on loopback, checks that stale feed alerts coexist with a healthy service, compares the HTTP response with the original provider rows and checks that every recovered file remains byte-identical. The temporary backup and restored directory are removed on exit.
 
-## Recovery drill result
+## Recovery measurements recorded on 26 December 2026
 
-The offline drill restored all four 2026-10-25 feeds in 0.002 seconds on a Linux development machine with OCaml 5.5.2. All 5,400 source comparisons passed across the 100 quarters of the Warsaw clock-change day. A second run with price and guidance publication times included passed all 5,600 comparisons. The elapsed time covers the restore command's copy and validation work. Server startup and HTTP verification are separate.
+At `04b5663`, the offline drill restored all four 2026-10-25 feeds in 0.002 seconds on a Linux development machine with OCaml 5.5.2. All 5,400 source comparisons passed across the 100 quarters of the Warsaw clock-change day. A second run with price and guidance publication times included passed all 5,600 comparisons. The elapsed time covers the restore command's copy and validation work. Server startup and HTTP verification are separate. The current verifier compares 56 fields per quarter. Index sizes vary with source metadata.
 
 | Storage in the fixture drill                    |  Bytes |
 | ----------------------------------------------- | -----: |
