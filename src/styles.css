@@ -214,19 +214,6 @@ svg {
 .header-inner nav > button:hover {
   color: #d83245;
 }
-.header-country {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  font-size: 14px;
-}
-.flag-pl {
-  width: 19px;
-  height: 13px;
-  border: 1px solid #e3e7ec;
-  border-radius: 2px;
-  background: linear-gradient(#fff 50%, #d83147 50%);
-}
 .main {
   max-width: 1500px;
   padding: 40px 48px 20px;
@@ -238,33 +225,11 @@ svg {
   gap: 24px;
   align-items: center;
 }
-.breadcrumb {
-  font-size: 12px;
-  letter-spacing: 1.7px;
-  font-weight: 600;
-  color: var(--text-secondary);
-  display: flex;
-  gap: 12px;
-  align-items: center;
-  margin-bottom: 12px;
-}
-.breadcrumb span {
-  color: var(--text-secondary);
-}
 h1 {
   font-size: 38px;
   line-height: 1.2;
   font-weight: 750;
   letter-spacing: -1.5px;
-}
-.title-period {
-  color: #dd3748;
-}
-.page-heading p {
-  font-size: 16px;
-  color: var(--text-secondary);
-  margin-top: 10px;
-  line-height: 1.5;
 }
 .date-controls {
   display: flex;
@@ -526,14 +491,6 @@ a:focus-visible {
   justify-content: space-between;
   gap: 12px;
   margin-bottom: 20px;
-}
-.eyebrow {
-  font-size: 12px;
-  font-weight: 550;
-  letter-spacing: 1.3px;
-  color: var(--text-secondary);
-  display: block;
-  margin-bottom: 8px;
 }
 h2 {
   font-size: 20px;
@@ -921,11 +878,6 @@ h2 {
   border-radius: 11px;
   color: #8f7fae;
 }
-.tariff-intro {
-  font-size: 14px;
-  color: var(--text-secondary);
-  line-height: 1.6;
-}
 .tariff-choices {
   display: flex;
   flex-wrap: wrap;
@@ -1084,13 +1036,6 @@ h2 {
   color: var(--text-secondary);
   font-size: 12px;
   gap: 12px;
-}
-.footer b {
-  font-family: "Manrope", sans-serif;
-  font-size: 18px;
-  color: var(--text-secondary);
-  letter-spacing: -1px;
-  margin-right: 10px;
 }
 .evidence-dialog {
   padding: 0;
@@ -1252,9 +1197,6 @@ h2 {
   font-size: 22px;
   color: #536276;
 }
-.loading-state p {
-  font-size: 16px;
-}
 .loading-state > span:last-child {
   font-size: 12px;
 }
@@ -1351,9 +1293,6 @@ h2 {
   .header-inner nav > a:nth-child(2) {
     display: none;
   }
-  .header-country {
-    display: none;
-  }
   .page-heading {
     align-items: flex-start;
   }
@@ -1414,9 +1353,6 @@ h2 {
   }
 }
 @media (max-width: 730px) {
-  .breadcrumb {
-    flex-wrap: wrap;
-  }
   .mix-list {
     grid-template-columns: 1fr;
   }
@@ -1475,15 +1411,6 @@ h2 {
   h1 {
     font-size: 32px;
   }
-  .page-heading p {
-    font-size: 14px;
-    max-width: 330px;
-  }
-  .breadcrumb {
-    font-size: 12px;
-    letter-spacing: 1px;
-    margin-bottom: 10px;
-  }
   .date-controls {
     flex-direction: row;
     flex-wrap: wrap;
@@ -1509,16 +1436,25 @@ h2 {
     align-items: flex-start;
   }
   .status-strip > div {
-    flex-wrap: wrap;
+    display: grid;
+    grid-template-columns: auto 1fr;
     gap: 5px;
+  }
+  .status-strip .muted {
+    grid-column: 2;
   }
   .refresh-button span {
     display: none;
   }
   .snapshot-heading {
+    flex-direction: column;
     letter-spacing: 0;
     align-items: flex-start;
     gap: 8px;
+  }
+  .snapshot-actions {
+    width: 100%;
+    justify-content: space-between;
   }
   .snapshot-heading > span {
     display: flex;
@@ -1585,11 +1521,6 @@ h2 {
   .mix-panel {
     padding: 18px 15px;
     border-radius: 10px;
-  }
-  .eyebrow {
-    font-size: 12px;
-    letter-spacing: 0.8px;
-    margin-bottom: 7px;
   }
   h2 {
     font-size: 19px;
@@ -1816,7 +1747,7 @@ h2 {
   .date-picker {
     flex-basis: 100%;
   }
-  .stat-heading {
-    flex-wrap: wrap;
+  .stat-icon {
+    display: none;
   }
 }

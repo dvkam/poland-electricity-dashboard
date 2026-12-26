@@ -41,23 +41,20 @@ export function useDay(date: string) {
           : await fetch("/api/v1/day?date=" + encodeURIComponent(date), {
               signal: controller.signal,
             });
-        if (!response.ok)
-          throw new Error("Nie udało się pobrać danych. Spróbuj ponownie za chwilę.");
+        if (!response.ok) throw new Error("Nie udało się pobrać danych.");
         const json: unknown = await response.json();
         const parsed = daySchema.safeParse(json);
         if (!parsed.success || parsed.data.date !== date)
-          throw new Error(
-            "Odpowiedź źródła ma nieoczekiwany format. Dane nie zostały wyświetlone.",
-          );
+          throw new Error("Dane mają nieoczekiwany format lub dotyczą innego dnia.");
         if (parsed.data.sources.some((source) => source.revalidating)) delay = 5_000;
         if (active) setResult({ key, data: parsed.data, error: null });
       } catch (caught) {
         const error =
           caught instanceof Error && caught.name === "AbortError"
-            ? "Oczekiwanie na dane trwało zbyt długo. Spróbuj ponownie."
+            ? "Serwer nie odpowiedział w ciągu minuty."
             : caught instanceof Error && caught.name === "Error"
               ? caught.message
-              : "Nie udało się pobrać danych. Spróbuj ponownie za chwilę.";
+              : "Nie udało się pobrać danych.";
         if (active) setResult((previous) => ({ key, data: previous?.data ?? null, error }));
       } finally {
         window.clearTimeout(timeout);

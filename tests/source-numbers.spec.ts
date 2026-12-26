@@ -21,7 +21,7 @@ test("renders the published storage interval and PSE readings", async ({ page })
     route.fulfill({ contentType: "application/json", body }),
   );
   await page.goto("/");
-  await expect(page.locator(".stats-grid")).toContainText("Raportowana produkcja netto");
+  await expect(page.locator(".stats-grid")).toContainText("Produkcja netto");
   await expect(page.locator(".stats-grid")).toContainText("Produkcja publiczna · Energy-Charts");
   const values = page.locator(".stat-value");
   await expect(values).toHaveText(["18,22GW", "18,40GW", "41,8%", "523,01zł/MWh"]);
@@ -30,11 +30,7 @@ test("renders the published storage interval and PSE readings", async ({ page })
   await expect(page.locator(".guidance")).toContainText("Zwykłe korzystanie");
   await expect(page.locator(".interval-label")).toContainText("20:00–20:15");
   const summaries = page.locator(".stories-grid");
-  await expect(summaries.locator("h3")).toHaveText([
-    "0,00 GW ze słońca",
-    "41,8% z OZE",
-    "523,01 zł/MWh",
-  ]);
+  await expect(summaries.locator("h3")).toHaveText(["0,00 GW", "41,8%", "523,01 zł/MWh"]);
   for (const card of await summaries.getByRole("article").all()) {
     await expect(card).toContainText("0,25 z 25 godz.");
     await expect(card.getByRole("button", { name: "20:00–20:15 (UTC+1)" })).toBeVisible();

@@ -47,6 +47,7 @@ import {
   fullTime,
   intervalLabel,
   generationIntervalLabel,
+  guidanceHourInterval,
   fuels,
   latestIndex,
   mwToGw,
@@ -62,10 +63,7 @@ function Mix({ point }: { point: Point | undefined }) {
   return (
     <section className="panel mix-panel">
       <div className="panel-heading">
-        <div>
-          <span className="eyebrow">DANE O PRODUKCJI</span>
-          <h2>Produkcja w szczegółach</h2>
-        </div>
+        <h2>Produkcja według źródeł</h2>
         <span className="small-tag">{point ? generationIntervalLabel(point) : "—"}</span>
       </div>
       <div className="mix-list">
@@ -90,8 +88,10 @@ function Mix({ point }: { point: Point | undefined }) {
         })}
       </div>
       <p className="chart-footnote">
-        Magazyny: produkcja elektrowni szczytowo-pompowych i baterii. Pobór na pompowanie:{" "}
-        {numberLabel(point?.pumpingMw ?? null, 0)} MW.
+        Magazyny obejmują elektrownie szczytowo-pompowe i baterie, jeśli źródło podaje ich moc.{" "}
+        {point?.pumpingMw == null
+          ? "Brak danych o poborze mocy na pompowanie wody."
+          : `Pompy pobierały średnio ${numberLabel(point.pumpingMw, 0)} MW.`}
       </p>
     </section>
   );
@@ -111,26 +111,20 @@ function TariffCard({
   }, [tariff, origin]);
   const copy = tariff ? tariffCopy[tariff] : null;
   const choices: { key: Tariff; label: string }[] = [
-    { key: "G11", label: "Stała · G11" },
-    { key: "G12", label: "Strefowa · G12/G13" },
+    { key: "G11", label: "G11 · jedna strefa" },
+    { key: "G12", label: "G12/G13 · strefy" },
     { key: "dynamic", label: "Dynamiczna" },
-    { key: "PV", label: "Mam fotowoltaikę" },
+    { key: "PV", label: "Fotowoltaika" },
   ];
   return (
     <section className="panel tariff-panel" aria-labelledby="tariff-heading">
       <div className="panel-heading">
-        <div>
-          <span className="eyebrow">A CO Z MOIM RACHUNKIEM?</span>
-          <h2 id="tariff-heading">Rynek to nie Twoja faktura.</h2>
-        </div>
+        <h2 id="tariff-heading">RCE a rachunek za prąd</h2>
         <span className="tariff-icon">
           <PlugZap size={25} />
         </span>
       </div>
-      <p className="tariff-intro">
-        Wybierz swoją sytuację i sprawdź, co te liczby oznaczają dla Ciebie.
-      </p>
-      <div className="tariff-choices" role="group" aria-label="Rodzaj taryfy">
+      <div className="tariff-choices" role="group" aria-label="Taryfa lub rozliczenie fotowoltaiki">
         {choices.map((choice) => (
           <button
             type="button"
@@ -149,14 +143,14 @@ function TariffCard({
         ))}
       </div>
       <div className="tariff-explanation" ref={panel} aria-live="polite">
-        <h3>{copy?.title ?? "Niska cena rynkowa nie zawsze oznacza tańszy prąd w domu."}</h3>
+        <h3>{copy?.title ?? "Co składa się na rachunek?"}</h3>
         <p>
           {copy?.text ??
-            "RCE opisuje rynek. O tym, ile płacisz, decydują warunki Twojej umowy, dystrybucja, opłaty i podatki. Nie musisz znać wszystkich pojęć — zacznij od swojej taryfy."}
+            "Za energię płacisz według umowy ze sprzedawcą. Do tej kwoty dochodzą koszty dystrybucji, inne opłaty i podatki."}
         </p>
         <span>
           <CircleHelp size={16} />
-          {copy?.note ?? "Nazwę taryfy znajdziesz na fakturze za energię."}
+          {copy?.note ?? "Grupę taryfową znajdziesz na fakturze za prąd."}
         </span>
       </div>
     </section>
@@ -176,10 +170,15 @@ function Guidance({ point, dispatch }: { point: Point | undefined; dispatch: Dis
       <div>
         <b>
           {advice === null || advice === undefined
-            ? "Brak wskazania Kompasu dla tego okresu"
+            ? "Brak wskazania na tę godzinę"
             : labels[advice]}
         </b>
-        <span>Energetyczny Kompas PSE · wskazanie, nie pomiar ani obietnica oszczędności</span>
+        <span>
+          Energetyczny Kompas PSE
+          {point &&
+            advice != null &&
+            ` · Prognoza na ${intervalLabel(guidanceHourInterval(point))}`}
+        </span>
       </div>
       <CommandLink
         href={navigation.compass}
@@ -245,10 +244,7 @@ export function App() {
   const point = data?.points[selected];
   const shareHref = point ? shareReadingHref(new URL(window.location.href), date, point) : null;
   const latestPoint = latest === null ? undefined : data?.points[latest];
-  const observation = data
-    ? observationStatus(latestPoint, date, now)
-    : ({ kind: "missing", label: "Brak danych dla wybranego dnia" } as const);
-  const statusLabel = fallback?.label ?? observation.label;
+  const observation = observationStatus(latestPoint, date, now);
   const statusDotClass = observation.kind === "delayed" ? "delayed" : !latestPoint ? "missing" : "";
   const dispatch = useCallback<Dispatch>(
     (input, options) => {
@@ -410,7 +406,7 @@ export function App() {
           <CommandLink
             className="brand"
             href={homeHref()}
-            label="Prąd Polski — strona główna"
+            label="Prąd Polski, strona główna"
             command={{ type: "navigate", to: "home" }}
             dispatch={dispatch}
           >
@@ -444,22 +440,11 @@ export function App() {
               Dane i metodologia <ArrowUpRight size={14} />
             </button>
           </nav>
-          <span className="header-country">
-            <span className="flag-pl" /> Polska
-          </span>
         </div>
       </header>
       <main id="main" className="main" tabIndex={-1}>
         <div className="page-heading">
-          <div>
-            <div className="breadcrumb">
-              POLSKA <span>/</span> SYSTEM ELEKTROENERGETYCZNY
-            </div>
-            <h1>
-              Energia w Polsce<span className="title-period">.</span>
-            </h1>
-            <p>Produkcja, przepływy i ceny. Zobacz, co dzieje się w naszej sieci.</p>
-          </div>
+          <h1>Energia elektryczna w Polsce</h1>
           <div className="date-controls">
             <div className="date-picker">
               <button
@@ -530,15 +515,21 @@ export function App() {
         </div>
         <div className="status-strip">
           <div role="status">
-            <span className={`status-dot ${statusDotClass}`} />
-            <span>{loading && !data ? "Pobieranie danych ze źródeł" : statusLabel}</span>
-            {latestPoint && (
-              <span className="muted" title={fullTime(latestPoint.end)}>
-                · {generationIntervalLabel(latestPoint)}
-              </span>
-            )}
-            {data && !latestPoint && (
-              <span className="muted">· Brak zakończonych pomiarów produkcji i popytu</span>
+            {data && <span className={`status-dot ${statusDotClass}`} />}
+            {latestPoint ? (
+              <>
+                <span>{observation.label} ·</span>
+                <span className="muted" title={fullTime(latestPoint.end)}>
+                  {generationIntervalLabel(latestPoint)}
+                </span>
+              </>
+            ) : (
+              data && (
+                <>
+                  <span>Brak zakończonych pomiarów produkcji i zapotrzebowania.</span>
+                  {fallback && <span className="muted">{fallback.label}</span>}
+                </>
+              )
             )}
           </div>
           <button
@@ -550,14 +541,19 @@ export function App() {
             onClick={() => dispatch({ type: "day.refresh" })}
           >
             <RefreshCw size={14} className={loading ? "spin" : ""} />
-            {loading ? "Odświeżanie…" : "Odśwież"}
-            <span>co 5 min</span>
+            {loading && data ? "Odświeżanie…" : "Odśwież"}
+            {data && (
+              <span>
+                Automatycznie co{" "}
+                {!error && data.sources.some((source) => source.revalidating) ? "5 s" : "5 min"}
+              </span>
+            )}
           </button>
         </div>
         {error && (
           <div className="error-banner" role="alert">
-            <b>Nie udało się odświeżyć danych.</b> {error}
-            {data && " Widoczny jest poprzedni zapis dla tego dnia."}
+            <b>{error}</b>
+            {data && " Pokazujemy poprzednie dane z tego dnia."}
             <button
               type="button"
               data-command="day.retry"
@@ -572,8 +568,8 @@ export function App() {
         )}
         {sourceIssues && sourceIssues.length > 0 && (
           <div className="warning-banner" role="status">
-            {sourceIssues.length} z 4 źródeł zgłasza problem pobierania lub zapisu. Brakujące
-            pomiary pozostają puste.
+            Błąd pobierania lub zapisu danych:{" "}
+            {sourceIssues.map((source) => source.name).join(", ")}.
             <button type="button" data-command="evidence.open" onClick={(event) => evidence(event)}>
               Sprawdź źródła <ArrowUpRight size={14} />
             </button>
@@ -584,16 +580,15 @@ export function App() {
             <span className="loading-orbit">
               <Zap size={32} />
             </span>
-            <h2>Łączymy dane polskiej energetyki</h2>
-            <p>Pobieramy produkcję, ceny i przepływy z ich źródeł.</p>
-            <span>Przy pierwszym otwarciu może to potrwać kilkadziesiąt sekund.</span>
+            <h2>Pobieranie danych za {dateLabel(date)}</h2>
+            <span>Pierwsze pobranie może potrwać kilkadziesiąt sekund.</span>
           </div>
         )}
         {data && (
           <>
             <div className="snapshot-heading">
               <span>
-                WYBRANY PRZEDZIAŁ <b>{point ? intervalLabel(point) : "—"}</b>
+                Wybrany kwadrans <b>{point ? intervalLabel(point) : "—"}</b>
                 <span className="snapshot-date">{dateLabel(date)}</span>
               </span>
               <div className="snapshot-actions">
@@ -625,19 +620,19 @@ export function App() {
                 value={mwToGw(point?.demandMw)}
                 digits={2}
                 unit="GW"
-                detail="Moc pobierana z systemu"
+                detail="Moc pobierana z sieci"
                 icon={<Activity size={19} />}
                 period={point ? generationIntervalLabel(point) : undefined}
                 source="generation"
                 onOpen={evidence}
               />
               <Stat
-                title="Raportowana produkcja netto"
+                title="Produkcja netto"
                 value={mwToGw(point?.generationMw)}
                 digits={2}
                 unit="GW"
                 detail={
-                  point?.generationMw == null
+                  point?.generationStart && point.generationMw === null
                     ? "Brak pełnych danych o produkcji"
                     : "Produkcja publiczna · Energy-Charts"
                 }
@@ -651,7 +646,7 @@ export function App() {
                 value={point?.renewablePercent ?? null}
                 digits={1}
                 unit="%"
-                detail="W produkcji publicznej · Energy-Charts"
+                detail="W produkcji netto · Energy-Charts"
                 icon={<Leaf size={19} />}
                 tone="renewable"
                 period={point ? generationIntervalLabel(point) : undefined}
@@ -663,7 +658,7 @@ export function App() {
                 value={point?.rcePlnMwh ?? null}
                 digits={2}
                 unit="zł/MWh"
-                detail="RCE · nie cena na rachunku"
+                detail="RCE · bez opłat i podatków"
                 icon={<span className="currency-icon">zł</span>}
                 source="prices"
                 onOpen={evidence}
@@ -698,8 +693,8 @@ export function App() {
               <div>
                 <Database size={19} />
                 <span>
-                  <b>Otwarte źródła. Czytelne zasady.</b>
-                  <small>PSE · Energy-Charts / Fraunhofer ISE · ENTSO-E</small>
+                  <b>Dane za {dateLabel(date)}</b>
+                  <small>PSE · Energy-Charts · Fraunhofer ISE · ENTSO-E</small>
                 </span>
               </div>
               <button
@@ -708,7 +703,7 @@ export function App() {
                 data-command="csv.download"
                 onClick={() => dispatch({ type: "csv.download" })}
               >
-                <ArrowDownToLine size={16} /> Pobierz CSV ze szczegółami
+                <ArrowDownToLine size={16} /> Pobierz CSV
               </button>
               <button
                 type="button"
@@ -723,10 +718,8 @@ export function App() {
         )}
       </main>
       <footer className="footer">
-        <span>
-          <b>prąd.</b> Polski system, zrozumiale.
-        </span>
-        <span>Niezależny projekt · Dane wstępne · Czas: Europe/Warsaw</span>
+        <span>Prąd Polski · Niezależny projekt</span>
+        <span>Dane wstępne · Czas polski</span>
       </footer>
       <Evidence
         request={ui.evidence}

@@ -22,12 +22,9 @@ export function PriceChart({
   return (
     <section className="panel price-panel" aria-labelledby="price-heading">
       <div className="panel-heading">
-        <div>
-          <span className="eyebrow">CENA RYNKOWA · PLN/MWh</span>
-          <h2 id="price-heading" tabIndex={-1}>
-            Ile kosztuje energia na rynku?
-          </h2>
-        </div>
+        <h2 id="price-heading" tabIndex={-1}>
+          Rynkowa cena energii w zł/MWh
+        </h2>
         <button
           type="button"
           className="icon-button"
@@ -52,7 +49,7 @@ export function PriceChart({
         </span>
         <span className="price-selected">
           {numberLabel(chosen?.rcePlnMwh ?? null, 2)}{" "}
-          <small>Wybrany kwadrans: {chosen ? intervalLabel(chosen) : "—"}</small>
+          <small>{chosen ? intervalLabel(chosen) : "—"}</small>
         </span>
       </div>
       <svg
@@ -60,7 +57,7 @@ export function PriceChart({
         ref={ref}
         viewBox={`0 0 ${width} 169`}
         role="img"
-        aria-label="Rynkowa Cena Energii dla wybranego dnia. Wybierz kwadrans suwakiem poniżej."
+        aria-label="Rynkowa cena energii w zł/MWh. Wybierz kwadrans suwakiem."
         data-command="interval.select"
       >
         <line x1="38" x2={width - 12} y1={y(0)} y2={y(0)} stroke="var(--border-control)" />
@@ -98,14 +95,17 @@ export function PriceChart({
       </svg>
       <QuarterSlider
         id="price-slider"
-        label="Kwadrans ceny RCE"
+        label="Kwadrans na wykresie RCE"
         points={day.points}
         selected={selected}
         dispatch={dispatch}
       />
       <p className="chart-footnote">
-        Wybierz kwadrans na wykresie lub suwakiem. Wskaźnik RCE publikowany przez PSE nie jest pełną
-        ceną na rachunku ani indeksem każdej oferty dynamicznej.
+        {min === null
+          ? "Brak cen RCE na ten dzień. "
+          : chosen?.rcePlnMwh == null && "Brak RCE na ten kwadrans. "}
+        PSE podaje RCE bez opłat i podatków. W taryfie dynamicznej sprzedawca może stosować inny
+        indeks.
       </p>
     </section>
   );

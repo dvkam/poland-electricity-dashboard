@@ -4,7 +4,13 @@ import type { Dispatch, ViewState } from "./commands";
 import { ChartNoAxesCombined } from "lucide-react";
 import { useChartWidth } from "./useChartWidth";
 import { HourTicks, QuarterSlider, QuarterTargets } from "./ChartSelection";
-import { fuels, generationIntervalLabel, mwToGw, timelineCeilingMw } from "./data";
+import {
+  fuels,
+  generationIntervalLabel,
+  generationIntervalMinutes,
+  mwToGw,
+  timelineCeilingMw,
+} from "./data";
 import type { Day } from "./data";
 
 const axisNumber = new Intl.NumberFormat("pl-PL", { maximumFractionDigits: 2 });
@@ -82,10 +88,7 @@ export function Timeline({ day, selected, view, origin, dispatch }: Props) {
   return (
     <section className="panel timeline-panel" aria-labelledby="timeline-heading">
       <div className="panel-heading">
-        <div>
-          <span className="eyebrow">JEDEN DZIEŃ, CAŁY OBRAZ</span>
-          <h2 id="timeline-heading">Skąd bierze się nasz prąd?</h2>
-        </div>
+        <h2 id="timeline-heading">Produkcja i zapotrzebowanie</h2>
         <ChartNoAxesCombined size={21} className="muted" />
       </div>
       <div className="chart-toolbar">
@@ -98,7 +101,7 @@ export function Timeline({ day, selected, view, origin, dispatch }: Props) {
               dispatch({ type: "timeline.view", view: "mix" }, { origin: triggerPoint(event) })
             }
           >
-            Miks produkcji
+            Produkcja
           </button>
           <button
             type="button"
@@ -207,14 +210,17 @@ export function Timeline({ day, selected, view, origin, dispatch }: Props) {
           ) : (
             <i className="solid" style={{ background: demandColor }} />
           )}
-          Popyt
+          Zapotrzebowanie
         </span>
       </div>
       <div className="chart-footnote">
         Wybierz kwadrans na wykresie lub suwakiem.{" "}
-        {view === "mix"
-          ? "Historyczne średnie godzinowe produkcji i popytu obejmują cztery kwadranse. Kreskowanie oznacza brak danych o produkcji."
-          : "Historyczne średnie godzinowe popytu obejmują cztery kwadranse. Przerwy w linii oznaczają brak danych o popycie."}
+        {chosen &&
+          generationIntervalMinutes(chosen) === 60 &&
+          "Średnia godzinowa obejmuje cztery kwadranse. "}
+        {view === "mix" && missingPath && "Kreskowanie oznacza brak danych o produkcji. "}
+        {points.some((point) => point.demandMw === null) &&
+          "Przerwy w linii oznaczają brak danych o zapotrzebowaniu."}
       </div>
     </section>
   );
