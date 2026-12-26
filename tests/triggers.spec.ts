@@ -5,7 +5,10 @@ import { fixtureDay } from "./fixtures";
 test.beforeEach(async ({ page }) => {
   await page.clock.setFixedTime(new Date("2026-10-25T22:55:00Z"));
   const day = fixtureDay();
+  day.sources.push({ ...day.sources[0]!, id: "flows", name: "PSE flows" });
   day.sources.push({ ...day.sources[0]!, id: "prices", name: "PSE RCE" });
+  day.sources[0]!.error = "x".repeat(250);
+  day.points[14]!.rcePlnMwh = day.points[10]!.rcePlnMwh;
   await page.route("**/api/v1/day?*", (route) => route.fulfill({ json: day }));
   await page.goto("/");
 });
@@ -33,25 +36,77 @@ test("pointer reveals follow the calling control and source focus returns there"
   page,
 }) => {
   const dialog = page.getByRole("dialog");
+  const openers = page.locator('[data-command="evidence.open"]');
+  const targets = [
+    null,
+    null,
+    "generation",
+    "generation",
+    "generation",
+    "prices",
+    "flows",
+    "prices",
+    null,
+  ];
+  await expect(openers).toHaveCount(targets.length);
+  for (const [index, source] of targets.entries()) {
+    const opener = openers.nth(index);
+    await checkAnchor(opener, dialog);
+    if (source) {
+      const card = dialog.locator(`[data-source="${source}"]`);
+      await expect(card).toBeFocused();
+      await page.keyboard.press("Tab");
+      await expect(card.getByRole("link").first()).toBeFocused();
+    } else {
+      await expect(dialog.getByRole("button")).toBeFocused();
+      await expect(dialog.locator(".dialog-intro")).toBeInViewport();
+    }
+    await page.keyboard.press("Escape");
+    await expect(opener).toBeFocused();
+  }
+});
+
+test("all disclosures, chart modes and tariffs use their own opener", async ({ page }) => {
+  const disclosures = page.locator(".disclosure");
+  await expect(disclosures).toHaveCount(5);
+  for (const disclosure of await disclosures.all()) {
+    const toggle = disclosure.locator("summary");
+    await checkAnchor(toggle, disclosure.locator(":scope > div"));
+    await toggle.click();
+    await expect(disclosure.locator(":scope > div")).toHaveCount(0);
+  }
+  for (const button of await page.locator(".tariff-choices button").all()) {
+    await checkAnchor(button, page.locator(".tariff-explanation"));
+  }
+  const modes = page.locator(".segmented button");
+  await checkAnchor(modes.last(), page.locator(".chart-container"));
+  await checkAnchor(modes.first(), page.locator(".chart-container"));
+});
+
+test("source navigation keeps focus below the header and resets general content", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 640 });
   const priceSource = page.locator(".price-panel .icon-button");
-  await checkAnchor(priceSource, dialog);
-  await expect(dialog.locator('[data-source="prices"]')).toBeFocused();
-  await page.keyboard.press("Tab");
-  await expect(dialog.locator('[data-source="prices"] a').first()).toBeFocused();
+  await priceSource.press("Enter");
+  const dialog = page.getByRole("dialog");
+  const card = dialog.locator('[data-source="prices"]');
+  await expect(card).toBeFocused();
+  const header = await dialog.locator(".dialog-heading").boundingBox();
+  const headerBottom = header!.y + header!.height;
+  expect((await card.boundingBox())!.y).toBeGreaterThan(headerBottom);
+  await page.keyboard.press("Shift+Tab");
+  const previous = dialog.locator('[data-source="flows"] .source-endpoint');
+  await expect(previous).toBeFocused();
+  expect((await previous.boundingBox())!.y).toBeGreaterThan(headerBottom);
   await page.keyboard.press("Escape");
   await expect(priceSource).toBeFocused();
-  await checkAnchor(page.locator(".stat").first(), dialog);
-  await page.keyboard.press("Escape");
-  const border = page.locator(".border-readings");
-  await checkAnchor(border.locator("summary"), border.locator(":scope > div"));
-  await checkAnchor(
-    page.getByRole("button", { name: "Stała · G11" }),
-    page.locator(".tariff-explanation"),
-  );
-  await checkAnchor(
-    page.getByRole("button", { name: "Zapotrzebowanie", exact: true }),
-    page.locator(".chart-container"),
-  );
+  await page.locator(".warning-banner button").press("Enter");
+  await expect(dialog.locator(".dialog-intro")).toBeInViewport();
+  await expect(dialog.locator(".source-error")).toHaveText("x".repeat(250));
+  for (const container of [dialog, dialog.locator(".dialog-content")]) {
+    expect(await container.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  }
 });
 
 test("keyboard and reduced-motion users can open and close immediately", async ({ page }) => {
@@ -108,6 +163,8 @@ test("keyboard Stat evidence opening and quarter slider stay in sync", async ({ 
 test("reselecting the active chart mode or tariff does not replay its entrance", async ({
   page,
 }) => {
+  // Keep the first animation observable even on slow CI workers.
+  await page.addStyleTag({ content: ":root { --reveal-duration-ms: 60000; }" });
   const revealCount = (panel: Locator) =>
     panel.evaluate(
       (element) =>
@@ -126,6 +183,9 @@ test("reselecting the active chart mode or tariff does not replay its entrance",
   ] as const) {
     await button.click();
     expect(await revealCount(panel)).toBe(1);
+    await panel.evaluate((element) => {
+      for (const animation of element.getAnimations()) animation.finish();
+    });
     await expect.poll(() => revealCount(panel)).toBe(0);
     await button.click();
     expect(await revealCount(panel)).toBe(0);

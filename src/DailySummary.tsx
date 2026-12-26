@@ -72,7 +72,9 @@ export const DailySummary = memo(function DailySummary({
   return (
     <section className="stories-section" aria-labelledby="stories-heading">
       <div className="section-title">
-        <h2 id="stories-heading">Podsumowanie dnia</h2>
+        <h2 id="stories-heading" tabIndex={-1}>
+          Podsumowanie dnia
+        </h2>
       </div>
       <div className="stories-grid">
         <article className="story">

@@ -4,8 +4,10 @@ import type { Dispatch, ViewState } from "./commands";
 import { ChartNoAxesCombined } from "lucide-react";
 import { useChartWidth } from "./useChartWidth";
 import { HourTicks, QuarterSlider, QuarterTargets } from "./ChartSelection";
-import { fuels, generationIntervalLabel, mwToGw, numberLabel, timelineCeilingMw } from "./data";
+import { fuels, generationIntervalLabel, mwToGw, timelineCeilingMw } from "./data";
 import type { Day } from "./data";
+
+const axisNumber = new Intl.NumberFormat("pl-PL", { maximumFractionDigits: 2 });
 
 type Props = {
   day: Day;
@@ -23,9 +25,9 @@ export function Timeline({ day, selected, view, origin, dispatch }: Props) {
   }, [ref, view, origin]);
   const height = 252;
   const demandColor = "var(--measurement-demand)";
-  const left = 46;
+  const left = 54;
   const right = 14;
-  const top = 30;
+  const top = 36;
   const bottom = 29;
   const plotWidth = width - left - right;
   const plotHeight = height - top - bottom;
@@ -87,7 +89,7 @@ export function Timeline({ day, selected, view, origin, dispatch }: Props) {
         <ChartNoAxesCombined size={21} className="muted" />
       </div>
       <div className="chart-toolbar">
-        <div className="segmented" aria-label="Widok wykresu">
+        <div className="segmented" role="group" aria-label="Widok wykresu">
           <button
             type="button"
             aria-pressed={view === "mix"}
@@ -129,12 +131,12 @@ export function Timeline({ day, selected, view, origin, dispatch }: Props) {
               <g key={tick}>
                 <line x1={left} x2={width - right} y1={y(value)} y2={y(value)} stroke="#edf0f3" />
                 <text x={left - 10} y={y(value) + 4} textAnchor="end" className="axis-label">
-                  {numberLabel(mwToGw(value), 0)}
+                  {axisNumber.format(mwToGw(value)!)}
                 </text>
               </g>
             );
           })}
-          <text x={left - 10} y={15} textAnchor="end" className="axis-label">
+          <text x={left - 10} y={17} textAnchor="end" className="axis-label">
             GW
           </text>
           {view === "mix" && missingPath && (

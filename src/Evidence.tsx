@@ -16,6 +16,7 @@ export type EvidenceProps = {
 
 export function Evidence({ request, day, point, dispatch, restoreFocus }: EvidenceProps) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const content = useRef<HTMLDivElement>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
   const focus = request?.mode === "source" ? request.source : null;
   useLayoutEffect(() => {
@@ -25,6 +26,7 @@ export function Evidence({ request, day, point, dispatch, restoreFocus }: Eviden
       const card = focus && element.querySelector<HTMLElement>(`[data-source="${focus}"]`);
       (card || closeButton.current)?.focus({ preventScroll: true });
       if (card) card.scrollIntoView({ block: "start" });
+      else if (content.current) content.current.scrollTop = 0;
       reveal(element, request.origin);
     } else if (!request && element?.open) {
       element.close();
@@ -58,7 +60,7 @@ export function Evidence({ request, day, point, dispatch, restoreFocus }: Eviden
           <X size={22} />
         </button>
       </div>
-      <div className="dialog-content">
+      <div className="dialog-content" ref={content}>
         <p className="dialog-intro">
           Pomiary są wstępne i mogą być korygowane. Pokazujemy przedziały czasu w Polsce, zachowując
           znaczniki UTC. Dane z różnych źródeł mogą pojawiać się w różnym czasie.
