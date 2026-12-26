@@ -39,9 +39,12 @@ let label key meta =
 let generated_at meta =
   match field "date" meta with
   | `Int ms when ms > 0 -> (
-      let instant = float_of_int ms /. 1000. in
+      let instant = float_of_int (ms / 1000) in
       match Ptime.of_float_s instant with
-      | Some t -> Ptime.to_rfc3339 ~frac_s:3 ~tz_offset_s:0 t
+      | Some _ ->
+          Printf.sprintf "%s.%03dZ"
+            (String.sub (Time.iso instant) 0 19)
+            (ms mod 1000)
       | None -> invalid_arg "Invalid chart date")
   | _ -> invalid_arg "Missing chart date"
 
@@ -107,14 +110,16 @@ let daily ~date chart =
               | None -> invalid_arg "Unknown chart series"
             in
             let share = String.starts_with ~prefix:"renewable_share_of_" id in
+            let unit = if share then "%" else "MW" in
             check (axis_id = `Int (if share then 1 else 0));
+            check (field "unit" item = `Null || field "unit" item = `String unit);
             check
               (field "xAxisValues" item = `Null
               || field "xAxisValues" item = `List axis);
             let values = list (field "data" item) in
             check (List.length values = n);
             let slice = List.take count (List.drop offset values) in
-            Some (id, (if share then "%" else "MW"), Array.of_list slice))
+            Some (id, unit, Array.of_list slice))
       chart
   in
   let series =
@@ -160,7 +165,9 @@ let usable ~date ~previous chart =
     |> Hashtbl.to_seq
     |> Seq.for_all (fun (t, (mix, total, share, demand, pump)) ->
         match Hashtbl.find_opt values t with
-        | None -> false
+        | None ->
+            List.for_all Option.is_none [ total; share; demand; pump ]
+            && List.for_all (fun (_, v) -> Option.is_none v) mix
         | Some (new_mix, new_total, new_share, new_demand, new_pump) ->
             keep total new_total && keep share new_share
             && keep demand new_demand && keep pump new_pump

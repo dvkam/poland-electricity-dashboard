@@ -177,7 +177,13 @@ let valid_payload ~date id payload =
     true
   with Source_error _ | Invalid_argument _ -> false
 
-let archive_report = Archive.monitor_json ~is_valid:valid_payload
+let enabled_payload ~allow_chart ~date id payload =
+  (allow_chart || not (Power_chart.is_chart payload))
+  && valid_payload ~date id payload
+
+let archive_report ?(allow_chart = true) =
+  Archive.monitor_json ~is_valid:(enabled_payload ~allow_chart)
+
 let restore_day = Archive.restore_day ~is_valid:valid_payload
 
 let persist persist_fn payload fetched_at =
@@ -389,9 +395,7 @@ let get_using state ~directory ~fetch ~date ~id ~url =
   | None -> (
       let previous =
         Option.bind (read path) (fun (payload, t) ->
-            if
-              (state.allow_chart || not (Power_chart.is_chart payload))
-              && valid_payload ~date id payload
+            if enabled_payload ~allow_chart:state.allow_chart ~date id payload
             then
               Some
                 {
@@ -521,7 +525,9 @@ let monitor_json () =
   let now = Unix.gettimeofday () in
   let retries = retry_reports () in
   Lwt_preemptive.detach
-    (fun () -> archive_report ~directory ~now ~retries ())
+    (fun () ->
+      archive_report ~allow_chart:default_state.allow_chart ~directory ~now
+        ~retries ())
     ()
 
 let source_json resource =

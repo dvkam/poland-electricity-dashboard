@@ -18,7 +18,7 @@ let chart ?(axis = times) ?(unit = "Power (MW)")
       ("xAxisValues", `List axis);
       ("xAxisFormat", `String "unixTime");
       ("timeZone", `String "UTC");
-      ("date", `Int 1790810400000);
+      ("date", `Int 1798277347727);
       ("datasource", `String "ENTSO-E");
       ("y0AxisLabel", `List [ label unit ]);
       ("y1AxisLabel", `List [ label "Renewable share (%)" ]);
@@ -63,6 +63,38 @@ let () =
   assert (List.length (Archive.generation_intervals date raw) = 2);
   assert (Archive.row_count "generation" raw = 2);
   let rows = list raw in
+  let previous extra =
+    let add (key, value) =
+      if key = "data" then (key, `List (list value @ [ extra ]))
+      else (key, value)
+    in
+    match Power_chart.day ~date raw with
+    | `Assoc fields -> `Assoc (List.map add fields)
+    | _ -> assert false
+  in
+  let extra solar =
+    `Assoc
+      [
+        ("timestamp", `String (Time.iso (start +. 1800.)));
+        ( "values",
+          `Assoc
+            (List.map
+               (fun (id, _) -> (id, if id = "solar" then solar else `Null))
+               (production_ids @ auxiliary_ids)) );
+      ]
+  in
+  assert (Power_chart.usable ~date ~previous:(Some (previous (extra `Null))) raw);
+  assert (
+    not
+      (Power_chart.usable ~date
+         ~previous:(Some (previous (extra (`Int 0))))
+         raw));
+  let wrong_unit =
+    match rows with
+    | `Assoc head :: tail ->
+        `List (`Assoc (("unit", `String "GW") :: head) :: tail)
+    | _ -> assert false
+  in
   let bad =
     `Assoc
       [
@@ -75,6 +107,7 @@ let () =
     (fun invalid ->
       assert (not (Store.valid_payload ~date "generation" invalid)))
     [
+      wrong_unit;
       chart ~unit:"Power (GW)" ();
       chart ~axis:(List.rev times) ();
       chart ~axis:[ List.hd times ] ();
@@ -126,7 +159,26 @@ let () =
         && field "endpoint" (field "source" saved) = `String backup);
       let cached = read true in
       assert (cached.cached && cached.url = backup && cached.payload = raw);
-      assert (field "providerGeneratedAt" (Store.source_json cached) <> `Null);
+      assert (
+        field "providerGeneratedAt" (Store.source_json cached)
+        = `String "2026-12-26T09:29:07.727Z");
+      let health allow_chart =
+        let report =
+          Store.archive_report ~allow_chart ~directory ~now:!now ()
+        in
+        list (field "feeds" report)
+        |> List.find (fun f -> field "id" f = `String "generation")
+      in
+      assert (field "latestCompleteInterval" (health true) <> `Null);
+      let disabled = health false in
+      assert (
+        field "latestCompleteInterval" disabled = `Null
+        && field "lastSuccessfulFetch" disabled = `Null);
+      assert (field "activeFiles" (field "disk" disabled) = `Int 1);
+      Unix.putenv "ARCHIVE_READ_ONLY" "1";
+      assert ((read false).payload = `Null);
+      assert ((read true).payload = raw);
+      Unix.putenv "ARCHIVE_READ_ONLY" "0";
       assert ((read false).payload = `Null);
       now := !now +. 301.;
       primary := Ok (Power_chart.day ~date raw);

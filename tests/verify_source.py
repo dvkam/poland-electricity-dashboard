@@ -80,7 +80,8 @@ def chart_day(chart, date):
         if series["yAxis"] == 2 and series["name"][0]["en"] == "Day Ahead Auction (PL)":
             continue
         key = re.sub(r"[^a-z0-9]+", "_", series["name"]["en"].lower())
-        if key in columns or series["yAxis"] != int(key.startswith("renewable_share_")):
+        unit = "%" if key.startswith("renewable_share_") else "MW"
+        if key in columns or series["yAxis"] != int(unit == "%") or series.get("unit", unit) != unit:
             raise ValueError(f"Duplicated or mislabelled chart column {key}")
         if len(series["data"]) != len(axis):
             raise ValueError(f"Wrong length for {key}")
@@ -103,6 +104,10 @@ def verify(day, directory):
     date = day["date"]
     power = source(directory, "generation", date)
     if isinstance(power, list):
+        stamp = datetime(1970, 1, 1, tzinfo=timezone.utc) + timedelta(milliseconds=power[0]["date"])
+        generation = next(s for s in day["sources"] if s["id"] == "generation")
+        if datetime.fromisoformat(generation["providerGeneratedAt"]) != stamp:
+            raise ValueError("Chart publication timestamp mismatch")
         power = chart_day(power, date)
     if (power["country"], power["endpoint"], power["unit"]) != ("pl", "public_power", "MW"):
         raise ValueError("Unexpected provider, country or unit for generation")
