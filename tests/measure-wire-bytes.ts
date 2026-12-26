@@ -78,7 +78,7 @@ async function measure() {
         { timeout: 65_000 },
       );
     const slider = page.getByRole("slider", { name: "Wybierz kwadrans" });
-    const refresh = page.getByRole("button", { name: /Odśwież.*co 5 min/ });
+    const refresh = page.locator('button[data-command="day.refresh"][aria-disabled="false"]');
     const pollState = z.object({
       sources: z.array(z.object({ revalidating: z.boolean().optional() })),
     });
@@ -86,7 +86,7 @@ async function measure() {
       if (!response.ok()) throw new Error(`${response.status()} ${response.url()}`);
       const data = pollState.parse(await response.json());
       await slider.waitFor({ timeout: 20_000 });
-      await page.getByRole("button", { name: "Odśwież co 5 min" }).waitFor();
+      await refresh.waitFor();
       return data.sources.some((source) => source.revalidating);
     }
 
