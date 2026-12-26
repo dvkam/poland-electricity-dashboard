@@ -1,0 +1,29 @@
+name: Live generation
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/generation.yml
+permissions:
+  contents: read
+jobs:
+  provider:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Compare direct access to Energy-Charts API and chart hosts
+        shell: bash
+        run: |
+          day=$(TZ=Europe/Warsaw date +%F)
+          month=$(date -d "$day" +%Y_%m)
+          probe() {
+            local label=$1 url=$2 status
+            status=$(curl --silent --show-error --location --compressed --max-time 25 --connect-timeout 8 --max-filesize 8000000 \
+              --output "$label.json" --write-out '%{http_code}' "$url") || status=000
+            echo "$label $day HTTP $status"
+            if [[ "$status" == 200 ]]; then
+              jq -r 'if type == "array" then .[0].xAxisValues | length else .data | length end' "$label.json"
+            fi
+          }
+          probe api "https://api.energy-charts.info/v2/public_power?country=pl&start=$day&end=$day"
+          probe chart "https://www.energy-charts.info/charts/power/data/pl/month_$month.json"
